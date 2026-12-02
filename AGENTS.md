@@ -144,9 +144,10 @@ This repository holds the page: `playground/index.html` and `playground/src/`,
 bundled by esbuild. The runtime (the compiler with the LSP engine, the jco
 bundle, the WASI shims, and the worker JS) is built in the wado repo and
 published as the `wado-playground-web.tar.gz` release asset.
-`mise run fetch-playground` unpacks the release that `WADO_PLAYGROUND_VERSION`
-in `mise.toml` names into `playground/runtime/`. It is `latest` by default. Set
-a tag to freeze or roll back.
+`mise run fetch-playground` unpacks the asset of the release the CLI pin names
+into `playground/runtime/`. The page is written against that runtime's API, so
+the runtime moves only when the pin does, never on a wado release alone. The
+docs are the part a release refreshes.
 
 A share link carries the editor buffer in the URL hash, deflated and
 base64url-encoded by `share.js`, so the code never reaches a server. The hash

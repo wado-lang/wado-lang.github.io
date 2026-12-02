@@ -1,12 +1,6 @@
 [tools]
 "github:wado-lang/wado" = "0.0.42"
 
-[env]
-# The wado release whose wado-playground-web.tar.gz asset the playground
-# fetches. "latest" tracks the newest release; pin to a tag (e.g. v0.0.18) to
-# freeze or roll back. The unpacked manifest.json records the concrete tag.
-WADO_PLAYGROUND_VERSION = "latest"
-
 [tasks.fetch-wado]
 description = "Shallow-clone wado-lang/wado into .tmp/wado if absent (upstream docs source, logo)"
 run = """
@@ -58,16 +52,14 @@ description = "Run Sheaf's Wado tests"
 run = "wado test"
 
 [tasks.fetch-playground]
-description = "Download and unpack the wado-playground-web release asset (WADO_PLAYGROUND_VERSION) into playground/runtime/"
+description = "Download and unpack the wado-playground-web asset of the release matching the installed CLI into playground/runtime/"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
-VERSION="${WADO_PLAYGROUND_VERSION:-latest}"
-if [ "$VERSION" = "latest" ]; then
-  BASE="https://github.com/wado-lang/wado/releases/latest/download"
-else
-  BASE="https://github.com/wado-lang/wado/releases/download/$VERSION"
-fi
+# The page is written against one runtime API, so the runtime moves with the
+# CLI pin rather than with each wado release.
+TAG="v$(wado --version | cut -d' ' -f2)"
+BASE="https://github.com/wado-lang/wado/releases/download/$TAG"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 curl -fsSL "$BASE/wado-playground-web.tar.gz" -o "$TMP/wado-playground-web.tar.gz"
@@ -76,7 +68,7 @@ curl -fsSL "$BASE/SHA256SUMS.txt" -o "$TMP/SHA256SUMS.txt"
 rm -rf playground/runtime
 mkdir -p playground/runtime
 tar xzf "$TMP/wado-playground-web.tar.gz" -C playground/runtime
-echo "fetched wado-playground-web.tar.gz ($VERSION) into playground/runtime/"
+echo "fetched wado-playground-web.tar.gz ($TAG) into playground/runtime/"
 """
 
 [tasks.playground-runtime]
