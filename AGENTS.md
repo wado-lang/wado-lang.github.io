@@ -164,7 +164,8 @@ mise run serve              # → http://localhost:8000/playground/
 
 To work against unreleased wado, replace the first step with
 `WADO_DIR=<checkout> mise run playground-runtime`, after
-`mise run playground-web-build` in that checkout.
+`mise run playground-web-package` in that checkout. It unpacks the tarball that
+task writes, the same file the release publishes.
 
 ## GPT-2
 
