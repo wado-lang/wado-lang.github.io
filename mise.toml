@@ -1,5 +1,5 @@
 [tools]
-"github:wado-lang/wado" = "0.0.42"
+"github:wado-lang/wado" = "0.0.43"
 
 [tasks.fetch-wado]
 description = "Shallow-clone wado-lang/wado into .tmp/wado if absent (upstream docs source, logo)"

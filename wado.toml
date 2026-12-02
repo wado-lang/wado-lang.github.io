@@ -18,5 +18,5 @@ exclude = ["gpt2/**"]
 default = "oci://ghcr.io"
 
 [dependencies]
-"wado-lang:marl" = { version = "^0.0.42" }
-"wado-lang:gale-highlight-wado" = { version = "^0.0.42" }
+"wado-lang:marl" = { version = "^0.0.43" }
+"wado-lang:gale-highlight-wado" = { version = "^0.0.43" }
