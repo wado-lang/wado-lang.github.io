@@ -71,58 +71,52 @@ function appendOutput(text, kind) {
   outputEl.scrollTop = outputEl.scrollHeight;
 }
 
-let runner = null;
+const { runInWorker } = await import(new URL("runner.js", RUNTIME).href);
 
-function stopRun(message) {
-  if (!runner) return;
-  runner.terminate();
-  runner = null;
-  runButton.disabled = false;
-  stopButton.disabled = true;
-  if (message) {
-    appendOutput(`${message}\n`, "err");
-    setStatus("stopped");
-  }
+let job = null;
+
+function onEvent(e) {
+  if (e.type === "stage") setStatus(`${e.stage}…`);
+  // Fine-grained compiler phase (parse, monomorphize, codegen, …): refine the
+  // "compiling…" status so a slow (mobile) compile visibly stays alive.
+  else if (e.type === "phase") setStatus(`compiling · ${e.name}`);
+  else if (e.type === "output") appendOutput(e.text, e.stream === "stdout" ? "out" : "err");
 }
 
-const PHASE_LABEL = { compiling: "compiling…", transpiling: "transpiling…", running: "running…" };
-
-function run() {
-  if (!jspiSupported || runner) return;
+async function run() {
+  if (!jspiSupported || job) return;
   outputEl.textContent = "";
   runButton.disabled = true;
   stopButton.disabled = false;
   setStatus("starting…");
-
-  runner = new Worker(new URL("runner-worker.js", RUNTIME), { type: "module" });
-  runner.onmessage = (e) => {
-    const msg = e.data;
-    if (msg.type === "status") setStatus(PHASE_LABEL[msg.phase] ?? msg.phase);
-    // Fine-grained compiler phase (parse, monomorphize, codegen, …): refine the
-    // "compiling…" status so a slow (mobile) compile visibly stays alive.
-    else if (msg.type === "phase") setStatus(`compiling · ${msg.name}`);
-    else if (msg.type === "stdout") appendOutput(msg.text, "out");
-    else if (msg.type === "stderr") appendOutput(msg.text, "err");
-    else if (msg.type === "done") {
-      stopRun();
-      setStatus(`done in ${msg.ms} ms`);
-      if (!outputEl.textContent) appendOutput("(no output)\n", "dim");
-    } else if (msg.type === "error") {
-      appendOutput(`${msg.text}\n`, "err");
-      stopRun();
+  const t0 = performance.now();
+  job = runInWorker({ source: editor.getValue(), stdin: "", args: [], files: {}, onEvent });
+  try {
+    const { exitCode } = await job.result;
+    const ms = Math.round(performance.now() - t0);
+    setStatus(exitCode === 0 ? `done in ${ms} ms` : `exited with ${exitCode} in ${ms} ms`);
+    if (!outputEl.textContent) appendOutput("(no output)\n", "dim");
+  } catch (err) {
+    if (err.message === "cancelled") setStatus("stopped");
+    else {
+      appendOutput(`${err.message}\n`, "err");
       setStatus("error", "err");
     }
-  };
-  runner.onerror = (e) => {
-    appendOutput(`${e.message ?? "worker error"}\n`, "err");
-    stopRun();
-    setStatus("error", "err");
-  };
-  runner.postMessage({ type: "run", source: editor.getValue() });
+  } finally {
+    job = null;
+    runButton.disabled = false;
+    stopButton.disabled = true;
+  }
+}
+
+function stop() {
+  if (!job) return;
+  appendOutput("program stopped\n", "err");
+  job.cancel();
 }
 
 runButton.addEventListener("click", run);
-stopButton.addEventListener("click", () => stopRun("program stopped"));
+stopButton.addEventListener("click", stop);
 editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, run);
 
 const MAX_SHARE_URL = 8000;
