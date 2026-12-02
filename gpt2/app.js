@@ -79,9 +79,15 @@ worker.onmessage = (e) => {
   }
 };
 
+// The size only labels the button. Without it the label stays as the page has
+// it, and pressing the button reports the failure from the worker's own fetch.
 fetch("./model.json")
-  .then((res) => res.json())
-  .then(({ bytes }) => (loadButton.textContent = `Download the model (${Math.round(bytes / MB)} MB)`));
+  .then((res) => {
+    if (!res.ok) throw new Error(`./model.json: HTTP ${res.status}`);
+    return res.json();
+  })
+  .then(({ bytes }) => (loadButton.textContent = `Download the model (${Math.round(bytes / MB)} MB)`))
+  .catch((err) => console.error(err));
 
 loadButton.addEventListener("click", () => {
   loadButton.disabled = true;
