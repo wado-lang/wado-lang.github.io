@@ -1,4 +1,5 @@
 [package]
+namespace = "wado-lang"
 name = "sheaf"
 version = "0.1.0"
 description = "Sheaf — the static blog generator (CMS) for wado-lang.github.io, written in Wado"
@@ -17,5 +18,5 @@ exclude = ["gpt2/**"]
 default = "oci://ghcr.io"
 
 [dependencies]
-"wado-lang:marl" = { version = "^0.0.37" }
-"wado-lang:gale-highlight-wado" = { version = "^0.0.37" }
+"wado-lang:marl" = { version = "^0.0.42" }
+"wado-lang:gale-highlight-wado" = { version = "^0.0.42" }

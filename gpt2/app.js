@@ -1,5 +1,5 @@
 // The GPT-2 page: nothing loads until the reader asks for the model, and then
-// `worker.js` does the downloading, converting and generating off the main
+// `worker.js` does the downloading, loading and generating off the main
 // thread while this file reports its progress.
 
 const $ = (id) => document.getElementById(id);
@@ -16,7 +16,6 @@ const output = $("output");
 const MB = 1e6;
 const STAGES = {
   verify: "Checking the download's SHA-256…",
-  convert: "Converting the checkpoint to the graph's layout…",
   load: "Loading the weights into the Wasm component…",
 };
 

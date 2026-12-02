@@ -156,7 +156,7 @@ fn lead_paragraph(source: &String) -> String {
 fn first_sentence(s: &String) -> String {
     return match s.find(". ") {
         Some(i) => s.substr_bytes(0, i + 1),
-        None => *s,
+        null => *s,
     };
 }
 
@@ -167,7 +167,7 @@ fn shorten(s: &String) -> String {
     let head = truncate_bytes(s, SUMMARY_MAX);
     let cut = match head.rfind(" ") {
         Some(i) => head.substr_bytes(0, i),
-        None => head,
+        null => head,
     };
     return `${cut}…`;
 }
@@ -241,13 +241,13 @@ pub fn rewrite_md_links(html: &String) -> String {
                         out.push_str(&rewrite_target(&after.substr_bytes(0, j)));
                         rest = after.substr_bytes(j, after.len());
                     },
-                    None => {
+                    null => {
                         out.push_str(&after);
                         return out;
                     },
                 }
             },
-            None => {
+            null => {
                 out.push_str(&rest);
                 return out;
             },
@@ -264,11 +264,11 @@ fn rewrite_target(url: &String) -> String {
             url.substr_bytes(0, k),
             url.substr_bytes(k, url.len()),
         ],
-        None => [*url, String::new()],
+        null => [*url, String::new()],
     };
     let base = match path.strip_suffix(".md") {
         Some(b) => b,
-        None => {
+        null => {
             // Non-Markdown: a same-directory sibling stays; anything reaching out
             // of docs/ resolves to the repo source instead.
             if escapes_dir(&path) {

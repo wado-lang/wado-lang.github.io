@@ -1,6 +1,6 @@
-// Worker holding the model: downloads Hugging Face's checkpoint, converts it
-// with upstream's `hf2loam.mjs`, loads it into the Wado component, and picks
-// tokens one at a time, so the page stays responsive through all of it.
+// Worker holding the model: downloads the ONNX file the component was built
+// from, loads its weights into the Wado component, and picks tokens one at a
+// time, so the page stays responsive through all of it.
 //
 // Inbound: `{type:"load"}`, `{type:"generate", prompt, steps}`, `{type:"stop"}`.
 // Outbound: `{type:"progress", stage, done?, total?}`, `{type:"ready",
@@ -8,15 +8,14 @@
 // `{type:"error", op, text}`, where `op` is the inbound type that failed.
 
 import { transpileToModule } from "/playground/runtime/playground.js";
-import { convert } from "./hf2loam.mjs";
 
-// The revision gpt2-header.safetensors was generated from, and the SHA-256 and
-// size Hugging Face reports for its model.safetensors (`x-linked-etag`,
-// `x-linked-size`).
-const CHECKPOINT = {
-  url: "https://huggingface.co/openai-community/gpt2/resolve/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
-  sha256: "248dfc3911869ec493c76e65bf2fcf7f615828b0254c12b473182f0f81d3a707",
-  bytes: 548105171,
+// The file upstream's `model.wado` imports, pinned by the same SHA-256, and
+// the size Hugging Face reports for it (`x-linked-size`). The component reads
+// its weights from the bytes the build read past.
+const MODEL = {
+  url: "https://huggingface.co/openai-community/gpt2/resolve/607a30d783dfa663caf39e06633721c8d4cfcd7e/onnx/decoder_model_merged.onnx",
+  sha256: "e6fc046fe5a7cfeeb8bb3c7d4c1b6a8bd90ced7339a75d5567957e3bc9d48abe",
+  bytes: 655189339,
 };
 
 const post = (msg) => postMessage(msg);
@@ -40,16 +39,16 @@ async function instantiate() {
 }
 
 async function download() {
-  const res = await fetch(CHECKPOINT.url);
+  const res = await fetch(MODEL.url);
   if (!res.ok) throw new Error(`Hugging Face answered HTTP ${res.status}`);
-  const buf = new Uint8Array(CHECKPOINT.bytes);
+  const buf = new Uint8Array(MODEL.bytes);
   const reader = res.body.getReader();
   let done = 0;
   let reported = 0;
   for (;;) {
     const chunk = await reader.read();
     if (chunk.done) break;
-    if (done + chunk.value.length > buf.length) throw new Error("the checkpoint is larger than expected");
+    if (done + chunk.value.length > buf.length) throw new Error("the model is larger than expected");
     buf.set(chunk.value, done);
     done += chunk.value.length;
     const now = performance.now();
@@ -62,21 +61,15 @@ async function download() {
   post({ type: "progress", stage: "verify" });
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
   const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
-  if (hex !== CHECKPOINT.sha256) throw new Error(`the checkpoint's SHA-256 is ${hex}, not ${CHECKPOINT.sha256}`);
+  if (hex !== MODEL.sha256) throw new Error(`the model's SHA-256 is ${hex}, not ${MODEL.sha256}`);
   return buf;
 }
 
 async function load() {
-  // The component transpiles while the checkpoint downloads.
-  const [component, hf, header] = await Promise.all([
-    instantiate(),
-    download(),
-    fetchBytes("./gpt2-header.safetensors"),
-  ]);
-  post({ type: "progress", stage: "convert" });
-  const checkpoint = convert(hf, header);
+  // The component transpiles while the model downloads.
+  const [component, onnx] = await Promise.all([instantiate(), download()]);
   post({ type: "progress", stage: "load" });
-  component.load(checkpoint);
+  component.load(onnx);
   api = component;
   post({ type: "ready", positions: api.positions() });
 }

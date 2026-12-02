@@ -64,8 +64,7 @@ jobs:
           cp -r playground/runtime dist/playground/runtime
           # The GPT-2 page imports the playground runtime from /playground/.
           mkdir -p dist/gpt2
-          cp gpt2/index.html gpt2/app.js gpt2/worker.js gpt2/gpt2web.wasm \
-             gpt2/hf2loam.mjs gpt2/gpt2-header.safetensors dist/gpt2/
+          cp gpt2/index.html gpt2/app.js gpt2/worker.js gpt2/gpt2web.wasm dist/gpt2/
           touch dist/.nojekyll
 
       - name: Upload Pages artifact

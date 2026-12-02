@@ -7,3 +7,10 @@ repository = "https://github.com/wado-lang/wado-lang.github.io"
 license = "MIT"
 authors = ["FUJI Goro <g.psy.va@gmail.com>"]
 lib = "gpt2web.wado"
+
+# Loam generates the model at build time and runs it, from the release checkout.
+[build-dependencies]
+"wado-lang:loam" = { path = "../.tmp/wado-release/package-loam" }
+
+[dependencies]
+"wado-lang:loam" = { path = "../.tmp/wado-release/package-loam" }
