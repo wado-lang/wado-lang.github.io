@@ -85,17 +85,15 @@ run = """
 #!/usr/bin/env bash
 set -euo pipefail
 WADO_DIR="${WADO_DIR:-.tmp/wado}"
-WEB="$WADO_DIR/wado-playground/web"
-if [ ! -f "$WEB/wado-playground.wasm" ]; then
-  echo "error: $WEB is not built — run 'mise run playground-web-build' in $WADO_DIR" >&2
+# The release asset itself, so the file set is the one wado packages.
+TARBALL="$WADO_DIR/wado-playground/web/wado-playground-web.tar.gz"
+if [ ! -f "$TARBALL" ]; then
+  echo "error: no $TARBALL — run 'mise run playground-web-package' in $WADO_DIR" >&2
   exit 1
 fi
 rm -rf playground/runtime
 mkdir -p playground/runtime
-# wado-playground.wasm bundles the LSP engine, so there is no separate LSP wasm.
-cp "$WEB"/playground.js "$WEB"/runner-worker.js "$WEB"/lsp-worker.js "$WEB"/lsp-client.js \
-   "$WEB"/wado-playground.wasm "$WEB"/examples.json playground/runtime/
-cp -r "$WEB"/vendor "$WEB"/shims playground/runtime/
+tar xzf "$TARBALL" -C playground/runtime
 ls -la playground/runtime/
 """
 
