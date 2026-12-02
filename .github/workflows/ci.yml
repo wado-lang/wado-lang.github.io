@@ -41,6 +41,15 @@ jobs:
       - name: Set up mise and install tools
         uses: jdx/mise-action@v4.3.0
 
+      # The build reads the 655 MB ONNX file the model imports. Blobs are named
+      # by their SHA-256, so an older cache serves whatever it still holds.
+      - name: Restore Wado's download cache
+        uses: actions/cache@v6
+        with:
+          path: ~/wado/remote
+          key: wado-remote-${{ hashFiles('mise.toml') }}
+          restore-keys: wado-remote-
+
       - name: Build the GPT-2 page's component
         run: |
           mise trust

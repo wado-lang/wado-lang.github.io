@@ -40,6 +40,15 @@ jobs:
       - name: Build the playground
         uses: ./.github/actions/build-playground
 
+      # The build reads the 655 MB ONNX file the model imports. Blobs are named
+      # by their SHA-256, so an older cache serves whatever it still holds.
+      - name: Restore Wado's download cache
+        uses: actions/cache@v6
+        with:
+          path: ~/wado/remote
+          key: wado-remote-${{ hashFiles('mise.toml') }}
+          restore-keys: wado-remote-
+
       - name: Build the GPT-2 page
         run: mise run gpt2-build
 
@@ -64,7 +73,7 @@ jobs:
           cp -r playground/runtime dist/playground/runtime
           # The GPT-2 page imports the playground runtime from /playground/.
           mkdir -p dist/gpt2
-          cp gpt2/index.html gpt2/app.js gpt2/worker.js gpt2/gpt2web.wasm dist/gpt2/
+          cp gpt2/index.html gpt2/app.js gpt2/worker.js gpt2/gpt2web.wasm gpt2/model.json dist/gpt2/
           touch dist/.nojekyll
 
       - name: Upload Pages artifact

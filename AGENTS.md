@@ -184,7 +184,10 @@ Nothing loads until the reader presses the download button. Then
 
 The file is the one upstream's `model.wado` imports by URL, pinned by the same
 SHA-256. The build reads its graph and leaves the weights in the file, so the
-component holds no weights, and the page hands it the file the build read. The
+component holds no weights, and the page hands it the file the build read.
+`mise run gpt2-build` reads the URL and the SHA-256 off that import, and the
+size off the file in Wado's cache, into `gpt2/model.json`, which the page
+loads. The workflows cache that download. The
 weights are never hosted here: 655 MB is more than Pages and LFS serve
 comfortably.
 

@@ -128,18 +128,26 @@ git -C "$DIR" sparse-checkout set package-loam package-gale package-grog package
 
 [tasks.gpt2-build]
 depends = ["fetch-wado-release"]
-description = "Build the GPT-2 page's component"
+description = "Build the GPT-2 page's component, and write model.json: the file it reads its weights from"
 run = """
 #!/usr/bin/env bash
 set -euo pipefail
 cd gpt2
 # V8 does not implement the wide-arithmetic proposal yet.
 wado build --lib -f no-wide-arithmetic -o gpt2web.wasm
+# The page downloads the file the build read, so its pin comes from the import.
+MODEL=../.tmp/wado-release/package-loam/example/gpt2-124m/model.wado
+URL=$(grep -oE 'https://[^"]+\\.onnx' "$MODEL")
+SHA256=$(grep -oE 'sha256:[0-9a-f]{64}' "$MODEL" | cut -d: -f2)
+[ "$(wc -l <<<"$URL")" = 1 ] && [ "$(wc -l <<<"$SHA256")" = 1 ] || { echo "error: $MODEL must import one ONNX file" >&2; exit 1; }
+BYTES=$(stat -c %s "${WADO_ROOT:-$HOME/wado}/remote/sha256/$SHA256")
+printf '{ "url": "%s", "sha256": "%s", "bytes": %s }\\n' "$URL" "$SHA256" "$BYTES" > model.json
+cat model.json
 """
 
 [tasks.clean]
 description = "Remove the shallow clones under .tmp, the generated _site, and the playground and GPT-2 build outputs"
-run = "rm -rf .tmp _site playground/runtime playground/node_modules playground/app.js playground/app.css playground/editor.worker.js playground/*.ttf gpt2/build gpt2/gpt2web.wasm"
+run = "rm -rf .tmp _site playground/runtime playground/node_modules playground/app.js playground/app.css playground/editor.worker.js playground/*.ttf gpt2/build gpt2/gpt2web.wasm gpt2/model.json"
 
 [tasks.serve]
 description = "Serve the landing page on http://localhost:8000"

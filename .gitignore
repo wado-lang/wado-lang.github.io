@@ -20,6 +20,7 @@
 # committed.
 /gpt2/build/
 /gpt2/gpt2web.wasm
+/gpt2/model.json
 
 # Artifacts left behind by the "Try It in 60 Seconds" quickstart when run at
 # the repo root (download, extracted dir, and the hello program). The checksum

@@ -9,14 +9,6 @@
 
 import { transpileToModule } from "/playground/runtime/playground.js";
 
-// The file upstream's `model.wado` imports, pinned by the same SHA-256, and
-// the size Hugging Face reports for it (`x-linked-size`). The component reads
-// its weights from the bytes the build read past.
-const MODEL = {
-  url: "https://huggingface.co/openai-community/gpt2/resolve/607a30d783dfa663caf39e06633721c8d4cfcd7e/onnx/decoder_model_merged.onnx",
-  sha256: "e6fc046fe5a7cfeeb8bb3c7d4c1b6a8bd90ced7339a75d5567957e3bc9d48abe",
-  bytes: 655189339,
-};
 
 const post = (msg) => postMessage(msg);
 let api = null;
@@ -39,9 +31,13 @@ async function instantiate() {
 }
 
 async function download() {
-  const res = await fetch(MODEL.url);
+  // `{ url, sha256, bytes }` of the file the component was built from, which
+  // `mise run gpt2-build` reads off upstream's `model.wado`. The component
+  // reads its weights from the bytes the build read past.
+  const model = await (await fetch("./model.json")).json();
+  const res = await fetch(model.url);
   if (!res.ok) throw new Error(`Hugging Face answered HTTP ${res.status}`);
-  const buf = new Uint8Array(MODEL.bytes);
+  const buf = new Uint8Array(model.bytes);
   const reader = res.body.getReader();
   let done = 0;
   let reported = 0;
@@ -61,7 +57,7 @@ async function download() {
   post({ type: "progress", stage: "verify" });
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
   const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
-  if (hex !== MODEL.sha256) throw new Error(`the model's SHA-256 is ${hex}, not ${MODEL.sha256}`);
+  if (hex !== model.sha256) throw new Error(`the model's SHA-256 is ${hex}, not ${model.sha256}`);
   return buf;
 }
 

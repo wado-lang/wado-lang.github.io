@@ -79,6 +79,10 @@ worker.onmessage = (e) => {
   }
 };
 
+fetch("./model.json")
+  .then((res) => res.json())
+  .then(({ bytes }) => (loadButton.textContent = `Download the model (${Math.round(bytes / MB)} MB)`));
+
 loadButton.addEventListener("click", () => {
   loadButton.disabled = true;
   progress.hidden = false;
