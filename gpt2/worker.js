@@ -9,16 +9,17 @@
 
 import { transpileToModule } from "/playground/runtime/playground.js";
 
-
 const post = (msg) => postMessage(msg);
 let api = null;
 let stopRequested = false;
 
-async function fetchBytes(url) {
+async function fetchOk(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  return new Uint8Array(await res.arrayBuffer());
+  return res;
 }
+
+const fetchBytes = async (url) => new Uint8Array(await (await fetchOk(url)).arrayBuffer());
 
 async function instantiate() {
   const moduleUrl = await transpileToModule(await fetchBytes("./gpt2web.wasm"), "gpt2web");
@@ -34,9 +35,8 @@ async function download() {
   // `{ url, sha256, bytes }` of the file the component was built from, which
   // `mise run gpt2-build` reads off upstream's `model.wado`. The component
   // reads its weights from the bytes the build read past.
-  const model = await (await fetch("./model.json")).json();
-  const res = await fetch(model.url);
-  if (!res.ok) throw new Error(`Hugging Face answered HTTP ${res.status}`);
+  const model = await (await fetchOk("./model.json")).json();
+  const res = await fetchOk(model.url);
   const buf = new Uint8Array(model.bytes);
   const reader = res.body.getReader();
   let done = 0;

@@ -125,14 +125,19 @@ run = """
 #!/usr/bin/env bash
 set -euo pipefail
 cd gpt2
+# The build caches the ONNX file under this root, where its size is read below.
+# Set here, it overrides a root in the user's wado config.
+export WADO_ROOT="${WADO_ROOT:-$HOME/wado}"
 # V8 does not implement the wide-arithmetic proposal yet.
 wado build --lib -f no-wide-arithmetic -o gpt2web.wasm
 # The page downloads the file the build read, so its pin comes from the import.
 MODEL=../.tmp/wado-release/package-loam/example/gpt2-124m/model.wado
-URL=$(grep -oE 'https://[^"]+\\.onnx' "$MODEL")
-SHA256=$(grep -oE 'sha256:[0-9a-f]{64}' "$MODEL" | cut -d: -f2)
-[ "$(wc -l <<<"$URL")" = 1 ] && [ "$(wc -l <<<"$SHA256")" = 1 ] || { echo "error: $MODEL must import one ONNX file" >&2; exit 1; }
-BYTES=$(stat -c %s "${WADO_ROOT:-$HOME/wado}/remote/sha256/$SHA256")
+URL=$(grep -oE 'https://[^"]+\\.onnx' "$MODEL" || true)
+SHA256=$(grep -oE 'sha256:[0-9a-f]{64}' "$MODEL" | cut -d: -f2 || true)
+case "$URL|$SHA256" in
+  '|'* | *'|' | *$'\\n'*) echo "error: $MODEL must import one ONNX file, by URL and SHA-256" >&2; exit 1 ;;
+esac
+BYTES=$(( $(wc -c < "$WADO_ROOT/remote/sha256/$SHA256") ))
 printf '{ "url": "%s", "sha256": "%s", "bytes": %s }\\n' "$URL" "$SHA256" "$BYTES" > model.json
 cat model.json
 """
