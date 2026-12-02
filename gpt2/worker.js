@@ -19,10 +19,9 @@ async function fetchOk(url) {
   return res;
 }
 
-const fetchBytes = async (url) => new Uint8Array(await (await fetchOk(url)).arrayBuffer());
-
 async function instantiate() {
-  const moduleUrl = await transpileToModule(await fetchBytes("./gpt2web.wasm"), "gpt2web");
+  const wasm = new Uint8Array(await (await fetchOk("./gpt2web.wasm")).arrayBuffer());
+  const moduleUrl = await transpileToModule(wasm, "gpt2web");
   try {
     // A library exports one interface, named after its package.
     return (await import(moduleUrl)).gpt2web;
@@ -33,8 +32,8 @@ async function instantiate() {
 
 async function download() {
   // `{ url, sha256, bytes }` of the file the component was built from, which
-  // `mise run gpt2-build` reads off upstream's `model.wado`. The component
-  // reads its weights from the bytes the build read past.
+  // `mise run gpt2-build` reads off upstream's `model.wado`. The build read
+  // only the graph, so the weights come from this download.
   const model = await (await fetchOk("./model.json")).json();
   const res = await fetchOk(model.url);
   const buf = new Uint8Array(model.bytes);
