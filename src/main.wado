@@ -75,7 +75,7 @@ fn slug_of(name: &String) -> String {
 fn read_markdown(dir: &String, exclude: &List<String>) -> Result<List<[String, String]>, BuildError> with Preopens {
     let mut out: List<[String, String]> = [];
     for let entry of fs::read_dir(dir)? {
-        if !entry.type matches { File } || !entry.name.ends_with(".md") || exclude.contains(&entry.name) {
+        if !entry.type matches { _::File } || !entry.name.ends_with(".md") || exclude.contains(&entry.name) {
             continue;
         }
         out.push([entry.name, fs::read_to_string(&`${dir}/${entry.name}`)?]);

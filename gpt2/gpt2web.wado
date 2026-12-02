@@ -1,9 +1,10 @@
-//! What the GPT-2 page calls: load a checkpoint once, then turn text into
-//! tokens, pick the next one, and turn tokens back into text. The model itself
-//! is upstream's example, from the wado release `mise run fetch-wado-release`
+//! What the GPT-2 page calls: load the model once, then turn text into tokens,
+//! pick the next one, and turn tokens back into text. The model itself is
+//! upstream's example, from the wado release `mise run fetch-wado-release`
 //! checks out.
 
-use { Cpu } from "../.tmp/wado-release/package-loam/src/lib.wado";
+use { HashMap } from "core:collections";
+use { Cpu } from "wado-lang:loam";
 use { Model, Tokenizer } from "../.tmp/wado-release/package-loam/example/gpt2-124m/model.wado";
 
 global mut MODEL: Option<Model<Cpu>> = null;
@@ -15,9 +16,10 @@ fn model() -> &mut Model<Cpu> {
     return loaded;
 }
 
-/// Loads the weights from a checkpoint in the layout `hf2loam.mjs` writes.
-export fn load(checkpoint: ByteList) -> Result<(), String> {
-    MODEL = Option::Some(Model::load(Cpu {}, &checkpoint).map_err(|e| `${e}`)?);
+/// Loads the weights from the `decoder_model_merged.onnx` the build read.
+export fn load(onnx: ByteList) -> Result<(), String> {
+    let files = { "decoder_model_merged.onnx": onnx } as HashMap<String, ByteList>;
+    MODEL = Option::Some(Model::load(Cpu {}, &files).map_err(|e| `${e}`)?);
     return Ok(());
 }
 

@@ -144,9 +144,10 @@ This repository holds the page: `playground/index.html` and `playground/src/`,
 bundled by esbuild. The runtime (the compiler with the LSP engine, the jco
 bundle, the WASI shims, and the worker JS) is built in the wado repo and
 published as the `wado-playground-web.tar.gz` release asset.
-`mise run fetch-playground` unpacks the release that `WADO_PLAYGROUND_VERSION`
-in `mise.toml` names into `playground/runtime/`. It is `latest` by default. Set
-a tag to freeze or roll back.
+`mise run fetch-playground` unpacks the asset of the release the CLI pin names
+into `playground/runtime/`. The page is written against that runtime's API, so
+the runtime moves only when the pin does, never on a wado release alone. The
+docs are the part a release refreshes.
 
 A share link carries the editor buffer in the URL hash, deflated and
 base64url-encoded by `share.js`, so the code never reaches a server. The hash
@@ -176,23 +177,28 @@ the playground.
 Nothing loads until the reader presses the download button. Then
 `gpt2/worker.js` does the work off the main thread:
 
-1. It downloads Hugging Face's `model.safetensors` (548 MB, at a pinned
-   revision) and checks its SHA-256.
-2. It converts the checkpoint to the graph's layout with upstream's
-   `hf2loam.mjs`.
-3. It transpiles `gpt2web.wasm` with the playground runtime's
-   `transpileToModule` (jco in the browser), and loads the weights into it.
+1. It downloads Hugging Face's `onnx/decoder_model_merged.onnx` (655 MB, at a
+   pinned revision) and checks its SHA-256.
+2. It transpiles `gpt2web.wasm` with the playground runtime's
+   `transpileToModule` (jco in the browser), and loads the weights into it from
+   that file.
 
-The weights are never hosted here. The converted file is 652 MB, more than
-Pages and LFS serve comfortably, and it compresses by only 7%.
+The file is the one upstream's `model.wado` imports by URL, pinned by the same
+SHA-256. The build reads its graph and leaves the weights in the file, so the
+component holds no weights, and the page hands it the file the build read.
+`mise run gpt2-build` reads the URL and the SHA-256 off that import, and the
+size off the file in Wado's cache, into `gpt2/model.json`, which the page
+loads. The workflows cache that download. The weights are never hosted here:
+655 MB is more than Pages and LFS serve comfortably.
 
 This repository holds the page (`gpt2/index.html`, `gpt2/app.js`,
 `gpt2/worker.js`) and the component's package (`gpt2/wado.toml`,
 `gpt2/gpt2web.wado`), a thin export layer over upstream's `model.wado`. The
-model, its tokenizer, and the converter live upstream. The component imports
-them from `.tmp/wado-release`, the checkout of the tag the pinned CLI was
-released from, since a generated model builds only with the compiler it was
-written for. The root `wado.toml` excludes `gpt2/**` from `wado test`.
+model and its tokenizer live upstream. The component imports them, and Loam,
+from `.tmp/wado-release`, the checkout of the tag the pinned CLI was released
+from, since a generated model builds only with the compiler it was written for.
+The first build downloads the ONNX file into Wado's cache. The root `wado.toml`
+excludes `gpt2/**` from `wado test`.
 
 Local dev, after `mise run fetch-playground`:
 

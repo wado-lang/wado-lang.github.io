@@ -1,9 +1,8 @@
 name: Build playground
 description: >
-  Fetch the versioned playground runtime from the wado release
-  (WADO_PLAYGROUND_VERSION, pinned in mise.toml) and bundle the page JS with
-  esbuild. The caller must set up mise (jdx/mise-action) and export
-  GITHUB_TOKEN first.
+  Fetch the playground runtime from the wado release the CLI pin in mise.toml
+  names, and bundle the page JS with esbuild. The caller must set up mise
+  (jdx/mise-action) and export GITHUB_TOKEN first.
 
 runs:
   using: composite

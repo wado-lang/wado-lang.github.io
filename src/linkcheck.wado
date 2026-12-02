@@ -32,7 +32,7 @@ pub fn check_links(files: &List<SiteFile>) -> List<BrokenLink> {
                         broken.push(BrokenLink { page: f.path, target: url });
                     }
                 },
-                None => {
+                null => {
                 },
             }
         }
@@ -77,18 +77,18 @@ fn map_absolute(rest: StrSlice) -> Option<String> {
 fn strip_suffixes(url: &String) -> String {
     let no_frag = match url.find("#") {
         Some(i) => url.substr_bytes(0, i),
-        None => *url,
+        null => *url,
     };
     return match no_frag.find("?") {
         Some(i) => no_frag.substr_bytes(0, i),
-        None => no_frag,
+        null => no_frag,
     };
 }
 
 fn parent_dir(path: &String) -> String {
     return match path.rfind("/") {
         Some(i) => path.substr_bytes(0, i),
-        None => "",
+        null => "",
     };
 }
 
@@ -136,12 +136,12 @@ fn collect_after(html: &String, marker: String, urls: &mut List<String>) {
                         urls.push(after.substr_bytes(0, j));
                         rest = after.substr_bytes(j, after.len());
                     },
-                    None => {
+                    null => {
                         return;
                     },
                 }
             },
-            None => {
+            null => {
                 return;
             },
         }
