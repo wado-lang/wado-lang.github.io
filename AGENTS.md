@@ -16,15 +16,16 @@ and the GPT-2 page. One deploy publishes them all.
 ## Tools
 
 `mise tasks` lists the tasks in `mise.toml`, which needs `mise trust` once per
-machine. The `wado` CLI is a mise tool, pinned in `[tools]`.
+machine. The `wado` CLI is a mise tool, and the `marl` / `gale-highlight-wado`
+components are the two `[dependencies]` in `wado.toml`. Both files ask for
+`latest`; `mise.lock` and `wado.lock` pin what that resolved to.
 
-Bump that pin and the two `[dependencies]` in `wado.toml` together. The
-compiler and the `marl` / `gale-highlight-wado` components move as a set, and a
-new compiler against old components fails in `link.rs`, not in a diagnostic.
-Then run `wado update` and commit the `wado.lock` it rewrites. The lock records
-each component's version and content hash, so a deploy builds against the bytes
-this repository was tested against. `wado check` reads it too, and without one
-it reports the dependency as unresolvable.
+The compiler and the components move as a set, and a new compiler against old
+components fails in `link.rs`, not in a diagnostic. `mise run update-wado`
+bumps both locks together; commit them both. `wado.lock` records each
+component's version and content hash, so a deploy builds against the bytes this
+repository was tested against. `wado check` reads it too, and without one it
+reports the dependency as unresolvable.
 
 `.tmp/` holds the upstream clones and `_site/` holds Sheaf's output. Both are
 gitignored. `assets/` is committed, so the site works without `mise run fetch`,
@@ -144,9 +145,9 @@ This repository holds the page: `playground/index.html` and `playground/src/`,
 bundled by esbuild. The runtime (the compiler with the LSP engine, the jco
 bundle, the WASI shims, and the worker JS) is built in the wado repo and
 published as the `wado-playground-web.tar.gz` release asset.
-`mise run fetch-playground` unpacks the asset of the release the CLI pin names
+`mise run fetch-playground` unpacks the asset of the release `mise.lock` pins
 into `playground/runtime/`. The page is written against that runtime's API, so
-the runtime moves only when the pin does, never on a wado release alone. The
+the runtime moves only when the lock does, never on a wado release alone. The
 docs are the part a release refreshes.
 
 A share link carries the editor buffer in the URL hash, deflated and

@@ -1,5 +1,5 @@
 [tools]
-"github:wado-lang/wado" = "0.0.43"
+"github:wado-lang/wado" = "latest"
 
 [tasks.fetch-wado]
 description = "Shallow-clone wado-lang/wado into .tmp/wado if absent (upstream docs source, logo)"
@@ -35,6 +35,18 @@ python3 scripts/transparentize-logo.py assets/wado-512.png assets/wado-1024.png
 echo
 echo "Fetched and transparentized assets:"
 ls -la assets/
+"""
+
+[tasks.update-wado]
+description = "Bump the wado CLI (mise.lock) and the marl / gale-highlight-wado components (wado.lock) to the latest release, together"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+# The compiler and the components move as a set, so take a release at once
+# rather than after mise's minimum_release_age.
+MISE_MINIMUM_RELEASE_AGE=0 mise lock --bump
+mise install
+mise exec -- wado update
 """
 
 [tasks.fetch-deps]
