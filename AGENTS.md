@@ -16,12 +16,13 @@ and the GPT-2 page. One deploy publishes them all.
 ## Tools
 
 `mise tasks` lists the tasks in `mise.toml`, which needs `mise trust` once per
-machine. The `wado` CLI is a mise tool, pinned in `[tools]`.
+machine. The `wado` CLI is a mise tool, at `latest` in `[tools]`, and the two
+`[dependencies]` in `wado.toml` are at `latest` too.
 
-Bump that pin and the two `[dependencies]` in `wado.toml` together. The
-compiler and the `marl` / `gale-highlight-wado` components move as a set, and a
-new compiler against old components fails in `link.rs`, not in a diagnostic.
-Then run `wado update` and commit the `wado.lock` it rewrites. The lock records
+The compiler and the `marl` / `gale-highlight-wado` components move as a set,
+and a new compiler against old components fails in `link.rs`, not in a
+diagnostic. So after each wado release, run `wado update` and commit the
+`wado.lock` it rewrites. The lock records
 each component's version and content hash, so a deploy builds against the bytes
 this repository was tested against. `wado check` reads it too, and without one
 it reports the dependency as unresolvable.
@@ -144,10 +145,10 @@ This repository holds the page: `playground/index.html` and `playground/src/`,
 bundled by esbuild. The runtime (the compiler with the LSP engine, the jco
 bundle, the WASI shims, and the worker JS) is built in the wado repo and
 published as the `wado-playground-web.tar.gz` release asset.
-`mise run fetch-playground` unpacks the asset of the release the CLI pin names
-into `playground/runtime/`. The page is written against that runtime's API, so
-the runtime moves only when the pin does, never on a wado release alone. The
-docs are the part a release refreshes.
+`mise run fetch-playground` unpacks the asset of the release matching the
+installed CLI into `playground/runtime/`. The page is written against that
+runtime's API, so a wado release that changes the API breaks the page until it
+follows.
 
 A share link carries the editor buffer in the URL hash, deflated and
 base64url-encoded by `share.js`, so the code never reaches a server. The hash
@@ -195,7 +196,7 @@ This repository holds the page (`gpt2/index.html`, `gpt2/app.js`,
 `gpt2/worker.js`) and the component's package (`gpt2/wado.toml`,
 `gpt2/gpt2web.wado`), a thin export layer over upstream's `model.wado`. The
 model and its tokenizer live upstream. The component imports them, and Loam,
-from `.tmp/wado-release`, the checkout of the tag the pinned CLI was released
+from `.tmp/wado-release`, the checkout of the tag the installed CLI was released
 from, since a generated model builds only with the compiler it was written for.
 The first build downloads the ONNX file into Wado's cache. The root `wado.toml`
 excludes `gpt2/**` from `wado test`.
