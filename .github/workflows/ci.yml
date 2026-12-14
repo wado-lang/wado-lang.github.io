@@ -47,7 +47,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/wado/remote
-          key: wado-remote-${{ hashFiles('mise.toml') }}
+          key: wado-remote-${{ hashFiles('mise.lock') }}
           restore-keys: wado-remote-
 
       - name: Build the GPT-2 page's component
