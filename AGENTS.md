@@ -21,10 +21,8 @@ components are the two `[dependencies]` in `wado.toml`. Both files ask for
 `latest`; `mise.lock` and `wado.lock` pin what that resolved to.
 
 The compiler and the components move as a set, and a new compiler against old
-components fails in `link.rs`, not in a diagnostic. So bump both locks together
-and commit them: `mise lock --bump`, then `wado update`. `mise lock` holds back a
-release younger than its `minimum_release_age`, so set
-`MISE_MINIMUM_RELEASE_AGE=0` to take one at once. `wado.lock` records each
+components fails in `link.rs`, not in a diagnostic. `mise run update-wado`
+bumps both locks together; commit them both. `wado.lock` records each
 component's version and content hash, so a deploy builds against the bytes this
 repository was tested against. `wado check` reads it too, and without one it
 reports the dependency as unresolvable.
