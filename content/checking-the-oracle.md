@@ -128,8 +128,8 @@ None of this is a new problem.
 
 In "Reflections on Trusting Trust" (1984), Ken Thompson showed that a trap
 planted in a compiler cannot be found by reading source, however much of it you
-read. His conclusion was that you cannot trust code you did not totally create
-yourself. We then spent forty years living on CPUs, compilers and operating
+read. His moral: "You can't trust code that you did not totally create
+yourself." We then spent forty years living on CPUs, compilers and operating
 systems that nobody has read in full. What we trusted was institutions and
 reputation.
 
@@ -348,9 +348,12 @@ this, and a year in, it is still running.
 
 - [anthropics/rattle](https://github.com/anthropics/rattle) and its
   [THREAT_MODEL.md](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md)
-- Ken Thompson, "Reflections on Trusting Trust" (1984)
-- David A. Wheeler, "Fully Countering Trusting Trust through Diverse
-  Double-Compiling" (2009)
+- Ken Thompson,
+  ["Reflections on Trusting Trust"](https://dl.acm.org/doi/10.1145/358198.358210),
+  Communications of the ACM, Vol. 27, No. 8, August 1984
+- David A. Wheeler,
+  ["Fully Countering Trusting Trust through Diverse Double-Compiling"](https://dwheeler.com/trusting-trust/),
+  PhD dissertation, 2009
 - [Alpöge/Claude proof of the Generalized Riemann Hypothesis](https://www.math.uwaterloo.ca/~mrubinst/alpoge_claude_grh/)
 - [Science: AI may have solved math's greatest mystery. Can humans understand the answer?](https://www.science.org/content/article/ai-may-have-solved-math-s-greatest-mystery-can-humans-understand-answer)
 - [phys.org: Anthropic researcher says he and Claude proved the Riemann hypothesis](https://phys.org/news/2026-11-anthropic-claude-math-greatest-riddle.html)
