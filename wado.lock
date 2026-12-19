@@ -2,12 +2,12 @@
 
 [[package]]
 id = "registry+oci://ghcr.io/wado-lang:gale-highlight-wado"
-version = "0.0.53"
-integrity = "sha256:da8aa23ffcde83f395c9fc43a5a37b24af075e2193be862b7e895c5c174faa8d"
+version = "0.0.55"
+integrity = "sha256:46d358b44b1e0fd1ca88e227653a34bb5c9e33fbe5200d1e7388f22a7db7c6cc"
 deps = []
 
 [[package]]
 id = "registry+oci://ghcr.io/wado-lang:marl"
-version = "0.0.53"
-integrity = "sha256:596c908f84f6b64a883a7d7a98519e722db9b37f335e23f877f91f1760bb6747"
+version = "0.0.55"
+integrity = "sha256:1ea89f8158d6b5e73fb1782030448534236bc0f766273ffd4ef22240adceccac"
 deps = []
