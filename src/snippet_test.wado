@@ -44,10 +44,11 @@ test "render_snippet colours tokens, places a hint after its token, and links a 
     assert html.contains("<div class=\"lsp-tip\" id=\"s-tip-0\" role=\"tooltip\" hidden>");
 }
 
-test "render_snippet carries the Run button that makes it live, and an output pane" {
+test "render_snippet carries the whole run panel, laid out as a run leaves it" {
     let html = render_snippet("s", &"x", &[], &[], &[]);
     assert html.contains("<button type=\"button\" class=\"run-btn\">Run</button>");
-    assert html.contains("<pre class=\"lsp-output\" hidden></pre>");
+    assert html.contains("<button type=\"button\" class=\"stop-btn\" disabled>Stop</button>");
+    assert html.contains("<pre class=\"lsp-output\"><span class=\"dim\">");
 }
 
 test "render_snippet shares one tip between names the server describes alike" {

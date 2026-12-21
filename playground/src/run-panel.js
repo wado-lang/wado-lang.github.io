@@ -10,17 +10,25 @@ export async function loadRunner(runtime) {
 }
 
 /**
- * Wire `runButton`, `stopButton`, `statusEl` and `outputEl` to run
- * `editor`'s source with `runInWorker` (from `loadRunner`). Returns `run`, and
+ * Wire `runButton`, `stopButton`, `statusEl` and `outputEl` to run the program
+ * `source()` returns with `runInWorker` (from `loadRunner`). Returns `run`, and
  * `setStatus` for the page's own messages.
  */
-export function wireRunPanel({ editor, runInWorker, runButton, stopButton, statusEl, outputEl }) {
+export function wireRunPanel({ source, runInWorker, runButton, stopButton, statusEl, outputEl }) {
   function setStatus(text, kind = "") {
     statusEl.textContent = text;
     statusEl.classList.toggle("err", kind === "err");
   }
 
+  // What the pane shows until the run prints: the last run's output, so a
+  // rerun does not empty the pane and refill it.
+  let stale = false;
+
   function appendOutput(text, kind) {
+    if (stale) {
+      outputEl.textContent = "";
+      stale = false;
+    }
     const span = document.createElement("span");
     span.className = kind;
     span.textContent = text;
@@ -40,17 +48,17 @@ export function wireRunPanel({ editor, runInWorker, runButton, stopButton, statu
 
   async function run() {
     if (job) return;
-    outputEl.textContent = "";
+    stale = true;
     runButton.disabled = true;
     stopButton.disabled = false;
     setStatus("starting…");
     const t0 = performance.now();
-    job = runInWorker({ source: editor.getValue(), stdin: "", args: [], files: {}, onEvent });
+    job = runInWorker({ source: source(), stdin: "", args: [], files: {}, onEvent });
     try {
       const { exitCode } = await job.result;
       const ms = Math.round(performance.now() - t0);
       setStatus(exitCode === 0 ? `done in ${ms} ms` : `exited with ${exitCode} in ${ms} ms`);
-      if (!outputEl.textContent) appendOutput("(no output)\n", "dim");
+      if (stale) appendOutput("(no output)\n", "dim");
     } catch (err) {
       if (err.message === "cancelled") setStatus("stopped");
       else {

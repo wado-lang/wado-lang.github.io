@@ -39,7 +39,7 @@ const editor = createWadoEditor($("editor"), initialSource, {
 narrow.addEventListener("change", (e) => editor.updateOptions({ wordWrap: e.matches ? "on" : "off" }));
 
 const runInWorker = await loadRunner(RUNTIME);
-const { run, setStatus } = wireRunPanel({ editor, runInWorker, runButton, stopButton, statusEl, outputEl });
+const { run, setStatus } = wireRunPanel({ source: () => editor.getValue(), runInWorker, runButton, stopButton, statusEl, outputEl });
 editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => jspiSupported && run());
 
 const MAX_SHARE_URL = 8000;

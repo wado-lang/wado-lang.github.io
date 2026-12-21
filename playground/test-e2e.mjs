@@ -1,8 +1,9 @@
 // End-to-end smoke test for the /playground/ page: serves the repo root and
 // drives a JSPI-capable Chromium through the full stack — Monaco up, LSP
 // ready, run the default program, diagnostics on a type error, hover. Then the
-// landing page's live snippet: nothing heavy until Run, which runs it, and
-// runs it again once edited.
+// landing page's live snippet: nothing heavy until Run, which runs it and turns
+// it into an editor that looks as the baked code did, and runs it again once
+// edited.
 //
 // Usage: node playground/test-e2e.mjs
 // Requires a built page (playground-runtime + playground-build), the baked
@@ -182,6 +183,46 @@ try {
     .catch(() => {});
   const keptBaked = await landing.evaluate(() => Boolean(document.querySelector(".lsp-snippet .lsp-code")));
   check("landing keeps the baked snippet when the toolchain fails to load", keptBaked, `status=${await landingStatus()}`);
+  // Where the snippet's parts sit, and how each visible character of its code
+  // is drawn: what a reader sees, baked or live.
+  const layout = () =>
+    landing.evaluate(() =>
+      [".lsp-snippet > :first-child", ".lsp-run", ".lsp-output"]
+        .map((s) => JSON.stringify(document.querySelector(s).getBoundingClientRect()))
+        .join(" "),
+    );
+  const looks = (page = landing) =>
+    page.evaluate(() => {
+      const code = document.querySelector(".lsp-snippet .lsp-code code");
+      const lines = code
+        ? [code]
+        : [...document.querySelectorAll(".lsp-snippet .lsp-editor .view-line")].sort(
+            (a, b) => parseFloat(a.style.top) - parseFloat(b.style.top),
+          );
+      const drawn = [];
+      for (const line of lines) {
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const parent = walker.currentNode.parentElement;
+          const s = getComputedStyle(parent);
+          const hint = parent.closest(".lsp-inlay, [class*=dyn-rule]") ? " hint" : "";
+          const face = `${s.fontSize} ${s.color}${Number(s.fontWeight) >= 600 ? " bold" : ""}${s.fontStyle === "italic" ? " italic" : ""}${hint}`;
+          for (const ch of walker.currentNode.data) if (ch.trim()) drawn.push(`${ch} ${face}`);
+        }
+      }
+      return drawn;
+    });
+  // Whether the editor took the baked code's place: a check on the live editor
+  // that ran without it would judge the baked code against itself.
+  const wentLive = (page) =>
+    page
+      .waitForFunction(() => !document.querySelector(".lsp-snippet .lsp-code"), null, { timeout: 180000 })
+      .then(
+        () => true,
+        () => false,
+      );
+  const bakedLayout = await layout();
+  const bakedLooks = await looks();
   await landing.unroute("**/runtime/runner.js");
   await landing.click(".lsp-snippet .run-btn");
   const landingOutput = () => landing.evaluate(() => document.querySelector(".lsp-snippet .lsp-output").textContent);
@@ -191,11 +232,39 @@ try {
     })
     .catch(() => {});
   check("landing Run", (await landingOutput()) === "Hello, world!\n", JSON.stringify(await landingOutput()));
-  await landing
-    .waitForFunction(() => document.querySelectorAll(".lsp-editor .view-line span").length > 0, null, {
-      timeout: 30000,
-    })
-    .catch(() => {});
+  const ranLayout = await layout();
+  const live = await wentLive(landing);
+  const liveLayout = await layout();
+  check(
+    "landing Run moves nothing on the page",
+    live && ranLayout === bakedLayout && liveLayout === bakedLayout,
+    `live=${live} baked=${bakedLayout} ran=${ranLayout} live=${liveLayout}`,
+  );
+  const liveLooks = await looks();
+  const differs = liveLooks.findIndex((d, i) => d !== bakedLooks[i]);
+  check(
+    "landing editor draws the code as it was baked",
+    live && liveLooks.length === bakedLooks.length && differs < 0,
+    `${bakedLooks.length} vs ${liveLooks.length} characters; first difference: ${bakedLooks[differs]} → ${liveLooks[differs]}`,
+  );
+  // Without the language server the editor still colours the code by its own
+  // tokenizer, in the baked code's colours: only the hints and what the server
+  // alone tells (a function's bold) are missing.
+  const serverless = await browser.newPage();
+  await serverless.route("**/runtime/lsp-worker.js", (route) => route.abort());
+  await serverless.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+  await serverless.click(".lsp-snippet .run-btn");
+  const serverlessLive = await wentLive(serverless);
+  const plain = (drawn) => drawn.filter((d) => !d.endsWith(" hint")).map((d) => d.replace(" bold", ""));
+  const bakedPlain = plain(bakedLooks);
+  const serverlessLooks = plain(await looks(serverless));
+  const unlike = serverlessLooks.filter((d, i) => d !== bakedPlain[i]);
+  await serverless.close();
+  check(
+    "landing editor keeps the baked colours without the language server",
+    serverlessLive && serverlessLooks.length === bakedPlain.length && unlike.length === 0,
+    `live=${serverlessLive}; ${bakedPlain.length} vs ${serverlessLooks.length} characters; ${unlike.length} differ: ${unlike.slice(0, 5).join(", ")}`,
+  );
   await landing.click(".lsp-editor .view-lines");
   await landing.keyboard.press("Control+End");
   await landing.keyboard.press("ArrowUp");

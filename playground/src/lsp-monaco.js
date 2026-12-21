@@ -16,10 +16,40 @@ const toMonacoRange = (range) => ({
 
 const MARKER_SEVERITY = { 1: 8, 2: 4, 3: 2, 4: 1 }; // LSP severity → monaco.MarkerSeverity
 
-export async function attachWadoLsp(monaco, editor, runtimeBase) {
+/** Start the language server under `runtimeBase` and initialize it. */
+export async function startWadoLsp(runtimeBase) {
   const { WadoLsp } = await import(new URL("lsp-client.js", runtimeBase));
   const lsp = new WadoLsp(new URL("lsp-worker.js", runtimeBase));
+  const init = await lsp.initialize();
+  return { lsp, legend: init.capabilities.semanticTokensProvider?.legend };
+}
+
+/** Start the language server and serve `editor` from it. */
+export async function attachWadoLsp(monaco, editor, runtimeBase) {
+  return bindWadoLsp(monaco, editor, await startWadoLsp(runtimeBase));
+}
+
+/**
+ * The first answer to one kind of request: `settled` resolves once the first
+ * request `track` starts has answered or failed, a request that throws as it
+ * starts included.
+ */
+function firstAnswer() {
+  let done = null;
+  const settled = new Promise((resolve) => (done = resolve));
+  return { settled, track: (start) => new Promise((resolve) => resolve(start())).finally(done) };
+}
+
+/**
+ * Serve `editor`'s one document from a server `startWadoLsp` started. Returns
+ * a promise that resolves once Monaco has the server's first answer for the
+ * document's semantic tokens and inlay hints, whether it served them or failed.
+ */
+export function bindWadoLsp(monaco, editor, { lsp, legend }) {
   const model = editor.getModel();
+  const firstTokens = firstAnswer();
+  const firstHints = firstAnswer();
+  const served = Promise.all([legend && firstTokens.settled, firstHints.settled]);
 
   lsp.onNotification("textDocument/publishDiagnostics", ({ uri, diagnostics }) => {
     if (uri !== DOCUMENT_URI) return;
@@ -37,7 +67,6 @@ export async function attachWadoLsp(monaco, editor, runtimeBase) {
     );
   });
 
-  const init = await lsp.initialize();
   lsp.didOpen(DOCUMENT_URI, model.getValue());
 
   let pending = null;
@@ -92,14 +121,13 @@ export async function attachWadoLsp(monaco, editor, runtimeBase) {
     },
   });
 
-  const legend = init.capabilities.semanticTokensProvider?.legend;
   if (legend) {
     monaco.languages.registerDocumentSemanticTokensProvider(LANG, {
       getLegend: () => legend,
       provideDocumentSemanticTokens: async () => {
-        const tokens = await lsp.request("textDocument/semanticTokens/full", {
-          textDocument: { uri: DOCUMENT_URI },
-        });
+        const tokens = await firstTokens.track(() =>
+          lsp.request("textDocument/semanticTokens/full", { textDocument: { uri: DOCUMENT_URI } }),
+        );
         return { data: new Uint32Array(tokens?.data ?? []), resultId: null };
       },
       releaseDocumentSemanticTokens: () => {},
@@ -108,17 +136,21 @@ export async function attachWadoLsp(monaco, editor, runtimeBase) {
 
   monaco.languages.registerInlayHintsProvider(LANG, {
     provideInlayHints: async (_m, range) => {
-      const hints = await lsp.request("textDocument/inlayHint", {
-        textDocument: { uri: DOCUMENT_URI },
-        range: {
-          start: fromMonacoPosition(range.getStartPosition()),
-          end: fromMonacoPosition(range.getEndPosition()),
-        },
-      });
+      const hints = await firstHints.track(() =>
+        lsp.request("textDocument/inlayHint", {
+          textDocument: { uri: DOCUMENT_URI },
+          range: {
+            start: fromMonacoPosition(range.getStartPosition()),
+            end: fromMonacoPosition(range.getEndPosition()),
+          },
+        }),
+      );
       return {
         hints: (hints ?? []).map((h) => ({
           position: toMonacoPosition(h.position),
-          label: typeof h.label === "string" ? h.label : h.label.map((p) => p.value).join(""),
+          // Padding is what spaces a hint; the label's own edge spaces would
+          // double it inside the hint's background.
+          label: (typeof h.label === "string" ? h.label : h.label.map((p) => p.value).join("")).trim(),
           kind: h.kind,
           paddingLeft: h.paddingLeft,
           paddingRight: h.paddingRight,
@@ -128,5 +160,5 @@ export async function attachWadoLsp(monaco, editor, runtimeBase) {
     },
   });
 
-  return lsp;
+  return served;
 }

@@ -191,23 +191,28 @@
   .st-keyword { color: #7a1c1c; }
   .st-string { color: #2f5a2f; }
   .st-number { color: #8a4b08; }
-  .st-function, .st-method { color: #1a1a1a; font-weight: 600; }
+  /* The live editor draws its theme from these, and Monaco knows only bold. */
+  .st-function, .st-method { color: #1a1a1a; font-weight: bold; }
   .st-type, .st-interface, .st-struct, .st-enum, .st-class,
   .st-typeParameter { color: #1f4e79; }
   .st-namespace { color: #5b3a7a; }
   .lsp-hover { cursor: help; border-radius: 2px; }
   .lsp-hover:hover, .lsp-hover:focus { background: #ece5d6; outline: none; }
+  /* The live editor lays itself out from these. Monaco rounds sizes to whole
+     pixels and spaces a hint as it does, so they are set in its terms. */
+  .lsp-snippet .lsp-code { font-size: 15px; line-height: 24px; }
+  .lsp-snippet .lsp-code code { font-size: inherit; }
   .lsp-inlay {
-    font-size: 0.85em;
+    font-size: 12px;
+    line-height: 1; /* inside the code's line box, as Monaco keeps it */
     color: #8a857a;
     background: #ece7dc;
     border-radius: 3px;
-    padding: 0 0.25em;
-    margin: 0 0.1em;
+    padding: 0 3px;
     user-select: none;
   }
-  .lsp-pad-left { margin-left: 0.35em; }
-  .lsp-pad-right { margin-right: 0.35em; }
+  .lsp-pad-left { margin-left: 4px; }
+  .lsp-pad-right { margin-right: 4px; }
   .lsp-tip {
     position: absolute;
     z-index: 10;
@@ -576,9 +581,9 @@ wado run hello.wado</code></pre>
     });
   })();
 
-  // Run loads the playground's toolchain, which turns the baked snippet into an
-  // editor on the real language server, and runs it. Until then the page loads
-  // none of it.
+  // Run loads the playground's toolchain, which runs the snippet and turns it
+  // into an editor on the real language server. Until then the page loads none
+  // of it.
   (function () {
     document.querySelectorAll(".lsp-snippet").forEach(function (snippet) {
       var runButton = snippet.querySelector(".run-btn");
