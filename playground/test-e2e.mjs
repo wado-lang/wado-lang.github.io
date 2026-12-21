@@ -185,10 +185,13 @@ try {
   check("landing keeps the baked snippet when the toolchain fails to load", keptBaked, `status=${await landingStatus()}`);
   // Where the snippet's parts sit, and how each visible character of its code
   // is drawn: what a reader sees, baked or live.
-  const layout = () =>
-    landing.evaluate(() =>
+  const layout = (page = landing) =>
+    page.evaluate(() =>
       [".lsp-snippet > :first-child", ".lsp-run", ".lsp-output"]
-        .map((s) => JSON.stringify(document.querySelector(s).getBoundingClientRect()))
+        .map((s) => {
+          const { x, y, width, height } = document.querySelector(s).getBoundingClientRect();
+          return JSON.stringify({ x: x + scrollX, y: y + scrollY, width, height });
+        })
         .join(" "),
     );
   const looks = (page = landing) =>
@@ -214,13 +217,12 @@ try {
     });
   // Whether the editor took the baked code's place: a check on the live editor
   // that ran without it would judge the baked code against itself.
-  const wentLive = (page) =>
-    page
-      .waitForFunction(() => !document.querySelector(".lsp-snippet .lsp-code"), null, { timeout: 180000 })
-      .then(
-        () => true,
-        () => false,
-      );
+  const reached = (page, state) =>
+    page.waitForFunction(state, null, { timeout: 180000 }).then(
+      () => true,
+      () => false,
+    );
+  const wentLive = (page) => reached(page, () => !document.querySelector(".lsp-snippet .lsp-code"));
   const runRowHeight = (status, kind) =>
     landing.evaluate(
       ([text, kind]) => {
@@ -281,6 +283,44 @@ try {
     live && ranLayout === bakedLayout && liveLayout === bakedLayout,
     `live=${live} baked=${bakedLayout} ran=${ranLayout} live=${liveLayout}`,
   );
+  // On a phone the code is wider than the snippet, so it scrolls sideways: under
+  // a scrollbar that takes no room, as phones draw one, and under one that
+  // does, as a desktop may: Playwright hides scrollbars unless told not to.
+  const scrolling = await chromium.launch({
+    executablePath: chromePath(),
+    args: ["--no-sandbox"],
+    ignoreDefaultArgs: ["--hide-scrollbars"],
+  });
+  for (const [where, host] of [
+    ["a phone", browser],
+    ["a screen as narrow whose scrollbars take room", scrolling],
+  ]) {
+    const phone = await host.newPage({ viewport: { width: 360, height: 780 } });
+    await phone.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+    const phoneBaked = await layout(phone);
+    const statusOneLine = await phone.evaluate(() => {
+      const el = document.querySelector(".lsp-snippet .lsp-status");
+      const height = () => el.getBoundingClientRect().height;
+      const [whole, text] = [height(), el.textContent];
+      el.textContent = "x";
+      const line = height();
+      el.textContent = text;
+      return whole === line;
+    });
+    await phone.click(".lsp-snippet .run-btn");
+    const phoneLive = await wentLive(phone);
+    const phoneRan = await reached(phone, () =>
+      document.querySelector(".lsp-snippet .lsp-status").textContent.startsWith("done in"),
+    );
+    const phoneLiveLayout = await layout(phone);
+    await phone.close();
+    check(
+      `landing Run moves nothing on ${where}, where the code scrolls sideways`,
+      phoneLive && phoneRan && statusOneLine && phoneLiveLayout === phoneBaked,
+      `live=${phoneLive} ran=${phoneRan} status on one line=${statusOneLine} baked=${phoneBaked} live=${phoneLiveLayout}`,
+    );
+  }
+  await scrolling.close();
   const liveLooks = await looks();
   const differs = liveLooks.findIndex((d, i) => d !== bakedLooks[i]);
   check(

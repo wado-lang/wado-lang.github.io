@@ -77,7 +77,20 @@ function themeFromPage(code, legendTypes) {
 function geometryFromPage(pre, code) {
   const text = getComputedStyle(code);
   const frame = getComputedStyle(pre);
+  // The height a sideways scrollbar takes below the baked code, wherever it
+  // takes any: none where it overlays the code, as on a phone.
+  const scroller = pre.cloneNode(false);
+  scroller.style.overflowX = "scroll";
+  pre.after(scroller);
+  const bar = scroller.offsetHeight - scroller.clientHeight - parseFloat(frame.borderTopWidth) - parseFloat(frame.borderBottomWidth);
+  scroller.remove();
   return {
+    scrollbar: {
+      vertical: "hidden",
+      horizontal: bar ? "auto" : "hidden",
+      horizontalScrollbarSize: bar,
+      alwaysConsumeMouseWheel: false,
+    },
     fontFamily: text.fontFamily,
     fontSize: parseFloat(text.fontSize),
     lineHeight: parseFloat(text.lineHeight),
@@ -137,7 +150,6 @@ export async function goLive(snippet, { runButton, stopButton, statusEl, outputE
     renderLineHighlight: "none",
     overviewRulerLanes: 0,
     guides: { indentation: false },
-    scrollbar: { vertical: "hidden", alwaysConsumeMouseWheel: false },
     fixedOverflowWidgets: true,
   });
   const fit = () => {
