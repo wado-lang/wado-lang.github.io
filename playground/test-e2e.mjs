@@ -185,10 +185,13 @@ try {
   check("landing keeps the baked snippet when the toolchain fails to load", keptBaked, `status=${await landingStatus()}`);
   // Where the snippet's parts sit, and how each visible character of its code
   // is drawn: what a reader sees, baked or live.
-  const layout = () =>
-    landing.evaluate(() =>
+  const layout = (page = landing) =>
+    page.evaluate(() =>
       [".lsp-snippet > :first-child", ".lsp-run", ".lsp-output"]
-        .map((s) => JSON.stringify(document.querySelector(s).getBoundingClientRect()))
+        .map((s) => {
+          const { x, y, width, height } = document.querySelector(s).getBoundingClientRect();
+          return JSON.stringify({ x: x + scrollX, y: y + scrollY, width, height });
+        })
         .join(" "),
     );
   const looks = (page = landing) =>
@@ -280,6 +283,31 @@ try {
     "landing Run moves nothing on the page",
     live && ranLayout === bakedLayout && liveLayout === bakedLayout,
     `live=${live} baked=${bakedLayout} ran=${ranLayout} live=${liveLayout}`,
+  );
+  // On a phone the code is wider than the snippet, so it scrolls sideways.
+  const phone = await browser.newPage({ viewport: { width: 360, height: 780 } });
+  await phone.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+  const phoneBaked = await layout(phone);
+  const statusOneLine = await phone.evaluate(() => {
+    const el = document.querySelector(".lsp-snippet .lsp-status");
+    const height = () => el.getBoundingClientRect().height;
+    const [whole, text] = [height(), el.textContent];
+    el.textContent = "x";
+    const line = height();
+    el.textContent = text;
+    return whole === line;
+  });
+  await phone.click(".lsp-snippet .run-btn");
+  const phoneLive = await wentLive(phone);
+  await phone.waitForFunction(() => document.querySelector(".lsp-snippet .lsp-status").textContent.startsWith("done in"), null, {
+    timeout: 180000,
+  }).catch(() => {});
+  const phoneLiveLayout = await layout(phone);
+  await phone.close();
+  check(
+    "landing Run moves nothing on a phone, where the code scrolls sideways",
+    phoneLive && statusOneLine && phoneLiveLayout === phoneBaked,
+    `live=${phoneLive} status on one line=${statusOneLine} baked=${phoneBaked} live=${phoneLiveLayout}`,
   );
   const liveLooks = await looks();
   const differs = liveLooks.findIndex((d, i) => d !== bakedLooks[i]);

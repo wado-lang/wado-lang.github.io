@@ -98,7 +98,7 @@ pub fn render_snippet(
 /// What makes a snippet live: the page's script turns it into an editor on the
 /// real language server when Run is pressed, and shows the program's output.
 /// Every part is laid out from the start, so pressing Run moves nothing.
-global RUN_PANEL: String = "<div class=\"lsp-run\"><button type=\"button\" class=\"run-btn\">Run</button><button type=\"button\" class=\"stop-btn\" disabled>Stop</button><span class=\"lsp-status\">Compiles and runs here, in your browser.</span></div><pre class=\"lsp-output\"><span class=\"dim\">Its output shows here.</span></pre>";
+global RUN_PANEL: String = "<div class=\"lsp-run\"><button type=\"button\" class=\"run-btn\">Run</button><button type=\"button\" class=\"stop-btn\" disabled>Stop</button><span class=\"lsp-status\">Run here in your browser.</span></div><pre class=\"lsp-output\"><span class=\"dim\">Its output shows here.</span></pre>";
 
 fn at_key(line: i32, character: i32) -> String {
     return `${line}:${character}`;

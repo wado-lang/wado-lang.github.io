@@ -137,7 +137,9 @@ export async function goLive(snippet, { runButton, stopButton, statusEl, outputE
     renderLineHighlight: "none",
     overviewRulerLanes: 0,
     guides: { indentation: false },
-    scrollbar: { vertical: "hidden", alwaysConsumeMouseWheel: false },
+    // The baked code's scrollbars take no room; Monaco's would add a line's
+    // worth below code wider than the snippet.
+    scrollbar: { vertical: "hidden", horizontal: "hidden", alwaysConsumeMouseWheel: false },
     fixedOverflowWidgets: true,
   });
   const fit = () => {
