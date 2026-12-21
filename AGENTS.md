@@ -249,8 +249,8 @@ wado release sends.
 On pull requests, `ci.yml` tests and builds Sheaf and builds the GPT-2
 component, so a component that no longer compiles fails there rather than in
 the deploy. `playground-ci.yml` builds the playground and runs
-`playground/test-e2e.mjs` in Chrome, on pull requests and `claude/**` pushes
-that touch it.
+`playground/test-lsp-monaco.mjs`, then `playground/test-e2e.mjs` in Chrome, on
+pull requests and `claude/**` pushes that touch it.
 
 ## Writing posts
 

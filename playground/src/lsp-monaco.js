@@ -30,18 +30,25 @@ export async function attachWadoLsp(monaco, editor, runtimeBase) {
 }
 
 /**
+ * The first answer to one kind of request: `settled` resolves once the first
+ * request `track` is handed has answered or failed.
+ */
+function firstAnswer() {
+  let done = null;
+  const settled = new Promise((resolve) => (done = resolve));
+  return { settled, track: (request) => request.finally(done) };
+}
+
+/**
  * Serve `editor`'s one document from a server `startWadoLsp` started. Returns
- * a promise that settles once Monaco has the document's first semantic tokens
- * and inlay hints.
+ * a promise that resolves once Monaco has the server's first answer for the
+ * document's semantic tokens and inlay hints, whether it served them or failed.
  */
 export function bindWadoLsp(monaco, editor, { lsp, legend }) {
   const model = editor.getModel();
-  let tokensServed = null;
-  let hintsServed = null;
-  const served = Promise.all([
-    legend && new Promise((resolve) => (tokensServed = resolve)),
-    new Promise((resolve) => (hintsServed = resolve)),
-  ]);
+  const firstTokens = firstAnswer();
+  const firstHints = firstAnswer();
+  const served = Promise.all([legend && firstTokens.settled, firstHints.settled]);
 
   lsp.onNotification("textDocument/publishDiagnostics", ({ uri, diagnostics }) => {
     if (uri !== DOCUMENT_URI) return;
@@ -117,10 +124,9 @@ export function bindWadoLsp(monaco, editor, { lsp, legend }) {
     monaco.languages.registerDocumentSemanticTokensProvider(LANG, {
       getLegend: () => legend,
       provideDocumentSemanticTokens: async () => {
-        const tokens = await lsp.request("textDocument/semanticTokens/full", {
-          textDocument: { uri: DOCUMENT_URI },
-        });
-        tokensServed();
+        const tokens = await firstTokens.track(
+          lsp.request("textDocument/semanticTokens/full", { textDocument: { uri: DOCUMENT_URI } }),
+        );
         return { data: new Uint32Array(tokens?.data ?? []), resultId: null };
       },
       releaseDocumentSemanticTokens: () => {},
@@ -129,14 +135,15 @@ export function bindWadoLsp(monaco, editor, { lsp, legend }) {
 
   monaco.languages.registerInlayHintsProvider(LANG, {
     provideInlayHints: async (_m, range) => {
-      const hints = await lsp.request("textDocument/inlayHint", {
-        textDocument: { uri: DOCUMENT_URI },
-        range: {
-          start: fromMonacoPosition(range.getStartPosition()),
-          end: fromMonacoPosition(range.getEndPosition()),
-        },
-      });
-      hintsServed();
+      const hints = await firstHints.track(
+        lsp.request("textDocument/inlayHint", {
+          textDocument: { uri: DOCUMENT_URI },
+          range: {
+            start: fromMonacoPosition(range.getStartPosition()),
+            end: fromMonacoPosition(range.getEndPosition()),
+          },
+        }),
+      );
       return {
         hints: (hints ?? []).map((h) => ({
           position: toMonacoPosition(h.position),

@@ -41,11 +41,14 @@ function probe(code, className) {
 /**
  * A Monaco theme drawn from the baked code's stylesheet: each token type takes
  * what its `st-*` class gives it, and the inlay hints what `.lsp-inlay` does,
- * so the page's CSS is the one palette both views read.
+ * so the page's CSS is the one palette both views read. The types are the
+ * server's `legendTypes` and those Wado's Monarch tokenizer emits, which
+ * colours the code where the server has not.
  */
-function themeFromPage(code, tokenTypes) {
+function themeFromPage(code, legendTypes) {
   const text = hex(probe(code, "").color);
-  const rules = tokenTypes.map((type) => {
+  const monarchTypes = wadoPaperTheme.rules.map((rule) => rule.token.split(".")[0]);
+  const rules = [...new Set([...legendTypes, ...monarchTypes])].map((type) => {
     const s = probe(code, `st-${type}`);
     const fontStyle = [s.fontStyle === "italic" ? "italic" : "", Number(s.fontWeight) >= 600 ? "bold" : ""]
       .filter(Boolean)
@@ -138,12 +141,15 @@ export async function goLive(snippet, { runButton, stopButton, statusEl, outputE
   };
   editor.onDidContentSizeChange(fit);
   fit();
-  if (server) {
-    await bindWadoLsp(monaco, editor, server);
-    // Monaco draws what the providers returned on its next frame.
-    await new Promise(requestAnimationFrame);
-    await new Promise(requestAnimationFrame);
-  } else firstRun.then(() => setStatus("language server failed to start", "err"));
+  if (server) await bindWadoLsp(monaco, editor, server);
+  else firstRun.then(() => setStatus("language server failed to start", "err"));
+  // Monaco tokenizes a hidden editor in the background, after the swap; the
+  // code is tokenized now instead, so it never shows uncoloured.
+  const model = editor.getModel();
+  model.tokenization.forceTokenization(model.getLineCount());
+  // Monaco draws the code, and what the providers returned, on its next frame.
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
 
   for (const prop of [...Object.keys(overlay), "top", "left", "width"]) host.style[prop] = "";
   pre.replaceWith(host);

@@ -50,7 +50,7 @@ jobs:
           mise trust
           mise run blog-build
 
-      - name: E2E smoke test (Chrome, JSPI)
+      - name: Playground tests (Chrome, JSPI)
         run: |
           google-chrome --version
-          node playground/test-e2e.mjs
+          mise run playground-test

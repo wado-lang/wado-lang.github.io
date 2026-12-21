@@ -191,8 +191,8 @@ try {
         .map((s) => JSON.stringify(document.querySelector(s).getBoundingClientRect()))
         .join(" "),
     );
-  const looks = () =>
-    landing.evaluate(() => {
+  const looks = (page = landing) =>
+    page.evaluate(() => {
       const code = document.querySelector(".lsp-snippet .lsp-code code");
       const lines = code
         ? [code]
@@ -203,8 +203,10 @@ try {
       for (const line of lines) {
         const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) {
-          const s = getComputedStyle(walker.currentNode.parentElement);
-          const face = `${s.color}${Number(s.fontWeight) >= 600 ? " bold" : ""}${s.fontStyle === "italic" ? " italic" : ""}`;
+          const parent = walker.currentNode.parentElement;
+          const s = getComputedStyle(parent);
+          const hint = parent.closest(".lsp-inlay, [class*=dyn-rule]") ? " hint" : "";
+          const face = `${s.color}${Number(s.fontWeight) >= 600 ? " bold" : ""}${s.fontStyle === "italic" ? " italic" : ""}${hint}`;
           for (const ch of walker.currentNode.data) if (ch.trim()) drawn.push(`${ch} ${face}`);
         }
       }
@@ -237,6 +239,26 @@ try {
     "landing editor draws the code as it was baked",
     liveLooks.length === bakedLooks.length && differs < 0,
     `${bakedLooks.length} vs ${liveLooks.length} characters; first difference: ${bakedLooks[differs]} → ${liveLooks[differs]}`,
+  );
+  // Without the language server the editor still colours the code by its own
+  // tokenizer, in the baked code's colours: only the hints and what the server
+  // alone tells (a function's bold) are missing.
+  const serverless = await browser.newPage();
+  await serverless.route("**/runtime/lsp-worker.js", (route) => route.abort());
+  await serverless.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+  await serverless.click(".lsp-snippet .run-btn");
+  await serverless
+    .waitForFunction(() => !document.querySelector(".lsp-snippet .lsp-code"), null, { timeout: 180000 })
+    .catch(() => {});
+  const plain = (drawn) => drawn.filter((d) => !d.endsWith(" hint")).map((d) => d.replace(" bold", ""));
+  const bakedPlain = plain(bakedLooks);
+  const serverlessLooks = plain(await looks(serverless));
+  const unlike = serverlessLooks.filter((d, i) => d !== bakedPlain[i]);
+  await serverless.close();
+  check(
+    "landing editor keeps the baked colours without the language server",
+    serverlessLooks.length === bakedPlain.length && unlike.length === 0,
+    `${bakedPlain.length} vs ${serverlessLooks.length} characters; ${unlike.length} differ: ${unlike.slice(0, 5).join(", ")}`,
   );
   await landing.click(".lsp-editor .view-lines");
   await landing.keyboard.press("Control+End");

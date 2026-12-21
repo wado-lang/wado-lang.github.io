@@ -54,17 +54,19 @@ export const wadoLanguage = {
       [/"/, "string", "@pop"],
     ],
 
+    // A hole opens with `${`, and its delimiters are part of the string, as
+    // the language server's tokens have them; a bare `{` is literal text.
     template: [
-      [/\{\{/, "string"],
-      [/\{/, { token: "delimiter.bracket", next: "@templateExpr" }],
-      [/[^\\`{]+/, "string"],
+      [/\$\{/, { token: "string", next: "@templateExpr" }],
+      [/[^\\`$]+/, "string"],
+      [/\$/, "string"],
       [/\\./, "string.escape"],
       [/`/, "string", "@pop"],
     ],
 
     templateExpr: [
       [/[^{}]+/, "identifier"],
-      [/\}/, { token: "delimiter.bracket", next: "@pop" }],
+      [/\}/, { token: "string", next: "@pop" }],
     ],
   },
 };
