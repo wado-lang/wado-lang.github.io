@@ -131,6 +131,11 @@ reports in a snippet fails the build, as does a request it fails or leaves
 unanswered. `src/snippet.wado` renders the answers, and the page's script
 positions a tip under the name it describes.
 
+A snippet inside `<div class="lsp-live">` has a Run button. The first press
+loads the playground's `landing.js` bundle, which replaces the baked code with
+a Monaco editor on the real language server and runs it. Until then the page
+fetches nothing of the toolchain. The playground's e2e test drives it.
+
 ### Link check
 
 After writing `_site/`, Sheaf warns about every internal link whose target it

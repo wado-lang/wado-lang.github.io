@@ -1,10 +1,13 @@
 // End-to-end smoke test for the /playground/ page: serves the repo root and
 // drives a JSPI-capable Chromium through the full stack — Monaco up, LSP
-// ready, run the default program, diagnostics on a type error, hover.
+// ready, run the default program, diagnostics on a type error, hover. Then the
+// landing page's live snippet: nothing heavy until Run, which runs it, and
+// runs it again once edited.
 //
 // Usage: node playground/test-e2e.mjs
-// Requires a built page (playground-runtime + playground-build) and a
-// Chromium/Chrome 137+ (CHROME_PATH overrides autodetection).
+// Requires a built page (playground-runtime + playground-build), the baked
+// landing page (blog-build), and a Chromium/Chrome 137+ (CHROME_PATH overrides
+// autodetection).
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -49,11 +52,14 @@ const MIME = {
   ".ttf": "font/ttf",
 };
 
+// The site root is the landing page as Sheaf baked it, as the deploy lifts it.
+const LANDING = join("_site", "landing", "index.html");
+
 const server = createServer(async (req, res) => {
   try {
     let path = decodeURIComponent(new URL(req.url, "http://x").pathname);
     if (path.endsWith("/")) path += "index.html";
-    const body = await readFile(join(ROOT, path));
+    const body = await readFile(join(ROOT, path === "/index.html" ? LANDING : path));
     res.writeHead(200, { "content-type": MIME[extname(path)] ?? "application/octet-stream" });
     res.end(body);
   } catch {
@@ -159,6 +165,43 @@ try {
     hash.length > 1 && restored === SHARED,
     `hash=${hash.length} chars, restored=${JSON.stringify(restored)}`,
   );
+
+  const landing = await browser.newPage();
+  const fetchedBeforeRun = [];
+  landing.on("request", (r) => fetchedBeforeRun.push(r.url()));
+  await landing.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+  const heavy = fetchedBeforeRun.filter((u) => /\/playground\//.test(u));
+  check("landing page loads no toolchain before Run", heavy.length === 0, JSON.stringify(heavy));
+  await landing.click(".lsp-live .run-btn");
+  const landingOutput = () => landing.evaluate(() => document.querySelector(".lsp-live .lsp-output").textContent);
+  await landing
+    .waitForFunction(() => document.querySelector(".lsp-live .lsp-output").textContent.includes("Hello"), null, {
+      timeout: 180000,
+    })
+    .catch(() => {});
+  check("landing Run", (await landingOutput()) === "Hello, world!\n", JSON.stringify(await landingOutput()));
+  await landing
+    .waitForFunction(() => document.querySelectorAll(".lsp-editor .view-line span").length > 0, null, {
+      timeout: 30000,
+    })
+    .catch(() => {});
+  await landing.click(".lsp-editor .view-lines");
+  await landing.keyboard.press("Control+End");
+  await landing.keyboard.press("ArrowUp");
+  await landing.keyboard.press("End");
+  await landing.keyboard.type("\nprintln(`2 + 3 = ${2 + 3}`);");
+  await landing.click(".lsp-live .run-btn");
+  await landing
+    .waitForFunction(() => document.querySelector(".lsp-live .lsp-output").textContent.includes("5"), null, {
+      timeout: 180000,
+    })
+    .catch(() => {});
+  check(
+    "landing runs the edited snippet",
+    (await landingOutput()) === "Hello, world!\n2 + 3 = 5\n",
+    JSON.stringify(await landingOutput()),
+  );
+  await landing.close();
 } finally {
   await browser.close();
   server.close();

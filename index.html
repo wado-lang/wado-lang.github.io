@@ -226,6 +226,33 @@
   .lsp-tip .type { color: #1f4e79; }
   .lsp-tip .string { color: #2f5a2f; }
   .lsp-tip .comment { color: #6b665b; font-style: italic; }
+  /* Run turns the snippet live: an editor on the real wado-lsp, and its output. */
+  .lsp-live .lsp-code { margin-bottom: 0; }
+  .lsp-editor { margin: 1.1rem 0 0; border-left: 3px solid var(--rule); }
+  .lsp-run {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0.5rem 0 1.1rem;
+  }
+  .lsp-run button {
+    font-family: var(--mono, "JetBrains Mono", Menlo, Consolas, monospace);
+    font-size: 0.8rem;
+    letter-spacing: 0.04em;
+    padding: 0.35em 0.9em;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .lsp-run .run-btn { color: var(--paper); background: var(--accent); border-color: var(--accent); }
+  .lsp-run button:disabled { opacity: 0.5; cursor: default; }
+  .lsp-status { color: var(--ink-faint); font-size: 0.85rem; }
+  .lsp-status.err { color: var(--accent); }
+  .lsp-output { margin-top: 0; white-space: pre-wrap; }
+  .lsp-output .err { color: var(--accent); }
+  .lsp-output .dim { color: var(--ink-faint); }
 
   table {
     width: 100%;
@@ -366,7 +393,15 @@
 
 <h2>A First Look</h2>
 
+<div class="lsp-live">
 <!-- lsp-snippet: landing/hello.wado -->
+<div class="lsp-run">
+  <button type="button" class="run-btn">Run</button>
+  <button type="button" class="stop-btn" hidden disabled>Stop</button>
+  <span class="lsp-status">Compiles and runs here, in your browser.</span>
+</div>
+<pre class="lsp-output" hidden></pre>
+</div>
 
 <p>
   A few lines, but a lot is on display: a <strong>shebang</strong> for one-file
@@ -379,7 +414,9 @@
 <p>
   The grey <code>: String</code> and <code>message:</code> are inlay hints, and
   a name shows its signature when you hover it. Both come from
-  <code>wado lsp</code>, run on this snippet when the site was built.
+  <code>wado lsp</code>, run on this snippet when the site was built. Press
+  <strong>Run</strong> and the compiler and the language server load into this
+  page: the snippet becomes an editor you can change and run again.
 </p>
 
 <p>
@@ -544,6 +581,47 @@ wado run hello.wado</code></pre>
       name.addEventListener("focus", function () { show(name); });
       name.addEventListener("mouseleave", hide);
       name.addEventListener("blur", hide);
+    });
+  })();
+
+  // Run loads the playground's toolchain, which turns the baked snippet into an
+  // editor on the real language server, and runs it. Until then the page loads
+  // none of it.
+  (function () {
+    document.querySelectorAll(".lsp-live").forEach(function (live) {
+      var runButton = live.querySelector(".run-btn");
+      var stopButton = live.querySelector(".stop-btn");
+      var statusEl = live.querySelector(".lsp-status");
+      var outputEl = live.querySelector(".lsp-output");
+      var loading = false;
+      runButton.addEventListener("click", function () {
+        if (loading) return;
+        if (typeof WebAssembly.Suspending !== "function") {
+          statusEl.textContent = "Running needs a JSPI-capable browser — Chrome or Chromium 137+.";
+          statusEl.classList.add("err");
+          return;
+        }
+        loading = true;
+        runButton.disabled = true;
+        statusEl.textContent = "loading the compiler…";
+        var css = document.createElement("link");
+        css.rel = "stylesheet";
+        css.href = "/playground/landing.css";
+        document.head.appendChild(css);
+        import("/playground/landing.js").then(function (toolchain) {
+          stopButton.hidden = false;
+          outputEl.hidden = false;
+          return toolchain.goLive(live.querySelector(".lsp-snippet"), {
+            runButton: runButton, stopButton: stopButton, statusEl: statusEl, outputEl: outputEl,
+          });
+        }).catch(function (err) {
+          console.error(err);
+          statusEl.textContent = "could not load the compiler";
+          statusEl.classList.add("err");
+          runButton.disabled = false;
+          loading = false;
+        });
+      });
     });
   })();
 

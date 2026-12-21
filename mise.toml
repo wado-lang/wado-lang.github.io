@@ -158,7 +158,7 @@ cat model.json
 
 [tasks.clean]
 description = "Remove the shallow clones under .tmp, the generated _site, and the playground and GPT-2 build outputs"
-run = "rm -rf .tmp _site playground/runtime playground/node_modules playground/app.js playground/app.css playground/editor.worker.js playground/*.ttf gpt2/build gpt2/gpt2web.wasm gpt2/model.json"
+run = "rm -rf .tmp _site playground/runtime playground/node_modules playground/app.js playground/app.css playground/landing.js playground/landing.css playground/editor.worker.js playground/*.ttf gpt2/build gpt2/gpt2web.wasm gpt2/model.json"
 
 [tasks.serve]
 description = "Serve the landing page on http://localhost:8000"

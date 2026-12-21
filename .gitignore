@@ -13,6 +13,8 @@
 /playground/node_modules/
 /playground/app.js
 /playground/app.css
+/playground/landing.js
+/playground/landing.css
 /playground/editor.worker.js
 /playground/*.ttf
 
