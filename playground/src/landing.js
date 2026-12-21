@@ -5,7 +5,7 @@
 
 import { createWadoEditor, monaco } from "./wado-monaco.js";
 import { attachWadoLsp } from "./lsp-monaco.js";
-import { wireRunPanel } from "./run-panel.js";
+import { loadRunner, wireRunPanel } from "./run-panel.js";
 
 const RUNTIME = new URL("./runtime/", import.meta.url);
 
@@ -19,9 +19,12 @@ function bakedSource(snippet) {
 /**
  * Replace `snippet`'s baked code with an editor holding the same source, wire
  * the panel's buttons to run it, and run it once. The editor grows with its
- * content, so the page scrolls rather than the editor.
+ * content, so the page scrolls rather than the editor. Everything that can fail
+ * to load loads before the snippet changes, so a failed load leaves it baked
+ * and Run can try again.
  */
 export async function goLive(snippet, { runButton, stopButton, statusEl, outputEl }) {
+  const runInWorker = await loadRunner(RUNTIME);
   const source = bakedSource(snippet);
   const host = document.createElement("div");
   host.className = "lsp-editor";
@@ -44,7 +47,9 @@ export async function goLive(snippet, { runButton, stopButton, statusEl, outputE
   editor.onDidContentSizeChange(fit);
   fit();
 
-  const { run, setStatus } = await wireRunPanel({ editor, runButton, stopButton, statusEl, outputEl, runtime: RUNTIME });
+  stopButton.hidden = false;
+  outputEl.hidden = false;
+  const { run, setStatus } = wireRunPanel({ editor, runInWorker, runButton, stopButton, statusEl, outputEl });
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, run);
   // The runner and the language server each load the compiler. Starting the
   // server after the run keeps the first Run from waiting on two downloads at

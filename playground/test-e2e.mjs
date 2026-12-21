@@ -172,10 +172,21 @@ try {
   await landing.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
   const heavy = fetchedBeforeRun.filter((u) => /\/playground\//.test(u));
   check("landing page loads no toolchain before Run", heavy.length === 0, JSON.stringify(heavy));
-  await landing.click(".lsp-live .run-btn");
-  const landingOutput = () => landing.evaluate(() => document.querySelector(".lsp-live .lsp-output").textContent);
+  const landingStatus = () => landing.evaluate(() => document.querySelector(".lsp-snippet .lsp-status").textContent);
+  await landing.route("**/runtime/runner.js", (route) => route.abort());
+  await landing.click(".lsp-snippet .run-btn");
   await landing
-    .waitForFunction(() => document.querySelector(".lsp-live .lsp-output").textContent.includes("Hello"), null, {
+    .waitForFunction(() => document.querySelector(".lsp-snippet .lsp-status").textContent.includes("could not"), null, {
+      timeout: 60000,
+    })
+    .catch(() => {});
+  const keptBaked = await landing.evaluate(() => Boolean(document.querySelector(".lsp-snippet .lsp-code")));
+  check("landing keeps the baked snippet when the toolchain fails to load", keptBaked, `status=${await landingStatus()}`);
+  await landing.unroute("**/runtime/runner.js");
+  await landing.click(".lsp-snippet .run-btn");
+  const landingOutput = () => landing.evaluate(() => document.querySelector(".lsp-snippet .lsp-output").textContent);
+  await landing
+    .waitForFunction(() => document.querySelector(".lsp-snippet .lsp-output").textContent.includes("Hello"), null, {
       timeout: 180000,
     })
     .catch(() => {});
@@ -190,9 +201,9 @@ try {
   await landing.keyboard.press("ArrowUp");
   await landing.keyboard.press("End");
   await landing.keyboard.type("\nprintln(`2 + 3 = ${2 + 3}`);");
-  await landing.click(".lsp-live .run-btn");
+  await landing.click(".lsp-snippet .run-btn");
   await landing
-    .waitForFunction(() => document.querySelector(".lsp-live .lsp-output").textContent.includes("5"), null, {
+    .waitForFunction(() => document.querySelector(".lsp-snippet .lsp-output").textContent.includes("5"), null, {
       timeout: 180000,
     })
     .catch(() => {});

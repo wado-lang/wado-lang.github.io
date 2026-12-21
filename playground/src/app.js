@@ -5,7 +5,7 @@
 
 import { createWadoEditor, jspiSupported, monaco } from "./wado-monaco.js";
 import { attachWadoLsp } from "./lsp-monaco.js";
-import { wireRunPanel } from "./run-panel.js";
+import { loadRunner, wireRunPanel } from "./run-panel.js";
 import { encodeSource, sharedSourceFromHash, shareUrl } from "./share.js";
 
 const RUNTIME = new URL("./runtime/", import.meta.url);
@@ -38,7 +38,8 @@ const editor = createWadoEditor($("editor"), initialSource, {
 
 narrow.addEventListener("change", (e) => editor.updateOptions({ wordWrap: e.matches ? "on" : "off" }));
 
-const { run, setStatus } = await wireRunPanel({ editor, runButton, stopButton, statusEl, outputEl, runtime: RUNTIME });
+const runInWorker = await loadRunner(RUNTIME);
+const { run, setStatus } = wireRunPanel({ editor, runInWorker, runButton, stopButton, statusEl, outputEl });
 editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => jspiSupported && run());
 
 const MAX_SHARE_URL = 8000;

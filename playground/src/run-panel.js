@@ -3,14 +3,18 @@
 // spans are classed `out`, `err` or `dim`. The playground page and the landing
 // page's live snippet each wire their own elements to it.
 
+/** The runtime's `runInWorker`, from the runtime under `runtime`. */
+export async function loadRunner(runtime) {
+  const { runInWorker } = await import(new URL("runner.js", runtime).href);
+  return runInWorker;
+}
+
 /**
  * Wire `runButton`, `stopButton`, `statusEl` and `outputEl` to run
- * `editor`'s source with the runner under `runtime`. Returns `run`, and
+ * `editor`'s source with `runInWorker` (from `loadRunner`). Returns `run`, and
  * `setStatus` for the page's own messages.
  */
-export async function wireRunPanel({ editor, runButton, stopButton, statusEl, outputEl, runtime }) {
-  const { runInWorker } = await import(new URL("runner.js", runtime).href);
-
+export function wireRunPanel({ editor, runInWorker, runButton, stopButton, statusEl, outputEl }) {
   function setStatus(text, kind = "") {
     statusEl.textContent = text;
     statusEl.classList.toggle("err", kind === "err");

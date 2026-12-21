@@ -227,7 +227,7 @@
   .lsp-tip .string { color: #2f5a2f; }
   .lsp-tip .comment { color: #6b665b; font-style: italic; }
   /* Run turns the snippet live: an editor on the real wado-lsp, and its output. */
-  .lsp-live .lsp-code { margin-bottom: 0; }
+  .lsp-snippet .lsp-code { margin-bottom: 0; }
   .lsp-editor { margin: 1.1rem 0 0; border-left: 3px solid var(--rule); }
   .lsp-run {
     display: flex;
@@ -393,15 +393,7 @@
 
 <h2>A First Look</h2>
 
-<div class="lsp-live">
 <!-- lsp-snippet: landing/hello.wado -->
-<div class="lsp-run">
-  <button type="button" class="run-btn">Run</button>
-  <button type="button" class="stop-btn" hidden disabled>Stop</button>
-  <span class="lsp-status">Compiles and runs here, in your browser.</span>
-</div>
-<pre class="lsp-output" hidden></pre>
-</div>
 
 <p>
   A few lines, but a lot is on display: a <strong>shebang</strong> for one-file
@@ -588,11 +580,11 @@ wado run hello.wado</code></pre>
   // editor on the real language server, and runs it. Until then the page loads
   // none of it.
   (function () {
-    document.querySelectorAll(".lsp-live").forEach(function (live) {
-      var runButton = live.querySelector(".run-btn");
-      var stopButton = live.querySelector(".stop-btn");
-      var statusEl = live.querySelector(".lsp-status");
-      var outputEl = live.querySelector(".lsp-output");
+    document.querySelectorAll(".lsp-snippet").forEach(function (snippet) {
+      var runButton = snippet.querySelector(".run-btn");
+      var stopButton = snippet.querySelector(".stop-btn");
+      var statusEl = snippet.querySelector(".lsp-status");
+      var outputEl = snippet.querySelector(".lsp-output");
       var loading = false;
       runButton.addEventListener("click", function () {
         if (loading) return;
@@ -609,9 +601,7 @@ wado run hello.wado</code></pre>
         css.href = "/playground/landing.css";
         document.head.appendChild(css);
         import("/playground/landing.js").then(function (toolchain) {
-          stopButton.hidden = false;
-          outputEl.hidden = false;
-          return toolchain.goLive(live.querySelector(".lsp-snippet"), {
+          return toolchain.goLive(snippet, {
             runButton: runButton, stopButton: stopButton, statusEl: statusEl, outputEl: outputEl,
           });
         }).catch(function (err) {

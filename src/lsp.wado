@@ -244,7 +244,8 @@ fn decode<T: Deserialize>(body: &String) -> Result<T, String> {
 }
 
 /// A session's output: each reply by the id of the request it answers, and the
-/// notifications in order. A request the server failed fails the whole session.
+/// notifications in order. A request the server failed fails the whole session,
+/// and so does an unanswered initialize or shutdown, which every session sends.
 struct Replies {
     by_id: HashMap<i32, String>,
     notifications: List<String>,
@@ -260,6 +261,11 @@ fn replies(output: &String) -> Result<Replies, String> {
         match envelope.id {
             Some(id) => sorted.by_id[id] = body,
             null => sorted.notifications.push(body),
+        }
+    }
+    for let id of [INITIALIZE_ID, SHUTDOWN_ID] {
+        if !sorted.by_id.contains_key(id) {
+            return Result::Err(`wado lsp: no reply to request ${id}`);
         }
     }
     return Result::Ok(sorted);

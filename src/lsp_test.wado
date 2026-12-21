@@ -59,13 +59,33 @@ test "read_hovers answers each position asked, null where the server had nothing
         { line: 0, character: 4 },
     ];
     assert message_bodies(&hover_session(&"u", &"", &positions)).unwrap().len() == 7;
-    let mut output = framed(
-        "{\"jsonrpc\":\"2.0\",\"id\":101,\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"`x`\"}}}",
+    let mut output = lifecycle();
+    output.push_str(
+        framed(
+            "{\"jsonrpc\":\"2.0\",\"id\":101,\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"`x`\"}}}",
+        ),
     );
     output.push_str(framed("{\"jsonrpc\":\"2.0\",\"id\":100,\"result\":null}"));
     let hovers = read_hovers(&output, 2).unwrap();
     assert hovers[0] matches { null };
     assert hovers[1].unwrap().contents.value == "`x`";
+}
+
+/// The replies to the initialize and shutdown every session sends.
+fn lifecycle() -> String {
+    let mut out = framed(
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"semanticTokensProvider\":{\"legend\":{\"tokenTypes\":[],\"tokenModifiers\":[]}}}}}",
+    );
+    out.push_str(framed("{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":null}"));
+    return out;
+}
+
+test "read_hovers refuses a session whose shutdown went unanswered" {
+    let mut output = framed(
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"semanticTokensProvider\":{\"legend\":{\"tokenTypes\":[],\"tokenModifiers\":[]}}}}}",
+    );
+    output.push_str(framed("{\"jsonrpc\":\"2.0\",\"id\":100,\"result\":null}"));
+    assert read_hovers(&output, 1).is_err();
 }
 
 test "read_hovers refuses an error reply rather than read it as no hover" {
@@ -77,13 +97,11 @@ test "read_hovers refuses an error reply rather than read it as no hover" {
 }
 
 test "read_hovers refuses a request left unanswered" {
-    let output = framed("{\"jsonrpc\":\"2.0\",\"id\":100,\"result\":null}");
+    let mut output = lifecycle();
+    output.push_str(framed("{\"jsonrpc\":\"2.0\",\"id\":100,\"result\":null}"));
     assert read_hovers(&output, 2).is_err();
 }
 
 test "read_analysis refuses a request left unanswered" {
-    let output = framed(
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"semanticTokensProvider\":{\"legend\":{\"tokenTypes\":[],\"tokenModifiers\":[]}}}}}",
-    );
-    assert read_analysis(&output).is_err();
+    assert read_analysis(&lifecycle()).is_err();
 }
