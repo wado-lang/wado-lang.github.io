@@ -76,7 +76,7 @@ pub fn render_snippet(
             Some(known) => known,
             null => {
                 let fresh = `${id}-tip-${tips.len()}`;
-                tips.push(`<div class="lsp-tip" id="${escape_attr(fresh)}" role="tooltip">${html}</div>`);
+                tips.push(`<div class="lsp-tip" id="${escape_attr(fresh)}" role="tooltip" hidden>${html}</div>`);
                 tip_of_html[html] = fresh;
                 fresh;
             },
@@ -90,9 +90,9 @@ pub fn render_snippet(
         }
         code.push_str(render_line(n, &line.to_string(), tokens, hints, &tip_ids));
     }
-    return `<div class="lsp-snippet" id="${escape_attr(id)}"><pre class="lsp-code"><code>${code}</code></pre><div class="lsp-tips" hidden>${tips.join(
+    return `<div class="lsp-snippet" id="${escape_attr(id)}"><pre class="lsp-code"><code>${code}</code></pre>${tips.join(
         "",
-    )}</div></div>`;
+    )}</div>`;
 }
 
 fn at_key(line: i32, character: i32) -> String {

@@ -525,7 +525,7 @@ wado run hello.wado</code></pre>
   (function () {
     var shown = null;
     function hide() {
-      if (shown) { shown.hidden = true; shown.parentNode.hidden = true; shown = null; }
+      if (shown) { shown.hidden = true; shown = null; }
     }
     function show(name) {
       var tip = document.getElementById(name.dataset.tip);
@@ -534,7 +534,6 @@ wado run hello.wado</code></pre>
       var box = name.closest(".lsp-snippet");
       var at = name.getBoundingClientRect();
       var origin = box.getBoundingClientRect();
-      tip.parentNode.hidden = false;
       tip.hidden = false;
       tip.style.left = (at.left - origin.left) + "px";
       tip.style.top = (at.bottom - origin.top + 4) + "px";

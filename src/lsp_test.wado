@@ -67,3 +67,23 @@ test "read_hovers answers each position asked, null where the server had nothing
     assert hovers[0] matches { null };
     assert hovers[1].unwrap().contents.value == "`x`";
 }
+
+test "read_hovers refuses an error reply rather than read it as no hover" {
+    let output = framed("{\"jsonrpc\":\"2.0\",\"id\":100,\"error\":{\"code\":-32602,\"message\":\"bad params\"}}");
+    let Err(e) = read_hovers(&output, 1) else {
+        panic("an error reply was read as an answer");
+    };
+    assert e.contains("bad params");
+}
+
+test "read_hovers refuses a request left unanswered" {
+    let output = framed("{\"jsonrpc\":\"2.0\",\"id\":100,\"result\":null}");
+    assert read_hovers(&output, 2).is_err();
+}
+
+test "read_analysis refuses a request left unanswered" {
+    let output = framed(
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"semanticTokensProvider\":{\"legend\":{\"tokenTypes\":[],\"tokenModifiers\":[]}}}}}",
+    );
+    assert read_analysis(&output).is_err();
+}

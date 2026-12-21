@@ -2,6 +2,7 @@
 //! I/O). A session is written whole before the server reads it, so each request
 //! is one the server answers without seeing an earlier response.
 
+use { HashMap } from "core:collections";
 use json from "core:json";
 use { Serialize, Deserialize } from "core:serde";
 
@@ -196,6 +197,11 @@ pub fn message_bodies(output: &String) -> Result<List<String>, String> {
 struct Envelope {
     id: Option<i32> = null,
     method: Option<String> = null,
+    error: Option<ResponseError> = null,
+}
+
+struct ResponseError {
+    message: String,
 }
 
 struct Response<R> {
@@ -237,40 +243,64 @@ fn decode<T: Deserialize>(body: &String) -> Result<T, String> {
     return json::from_string::<T>(body).map_err(|e| `wado lsp: ${e} in ${body}`);
 }
 
-/// Read the first session's output.
-pub fn read_analysis(output: &String) -> Result<Analysis, String> {
-    let mut analysis = Analysis { legend: [], tokens: [], hints: [], diagnostics: [] };
+/// A session's output: each reply by the id of the request it answers, and the
+/// notifications in order. A request the server failed fails the whole session.
+struct Replies {
+    by_id: HashMap<i32, String>,
+    notifications: List<String>,
+}
+
+fn replies(output: &String) -> Result<Replies, String> {
+    let mut sorted = Replies { by_id: HashMap::new(), notifications: [] };
     for let body of message_bodies(output)? {
         let envelope = decode::<Envelope>(&body)?;
-        if envelope.method == Some("textDocument/publishDiagnostics") {
-            analysis.diagnostics.extend(&decode::<Notified<PublishDiagnostics>>(&body)?.params.diagnostics);
-            continue;
+        if let Some(e) = envelope.error {
+            return Result::Err(`wado lsp: a request failed: ${e.message}`);
         }
         match envelope.id {
-            Some(== INITIALIZE_ID) => analysis.legend = decode::<Response<InitializeResult>>(&body)?.result.capabilities.semantic_tokens_provider.legend.token_types,
-            Some(== TOKENS_ID) => analysis.tokens = decode::<Response<SemanticTokens>>(&body)?.result.data,
-            Some(== HINTS_ID) => analysis.hints = decode::<Response<List<InlayHint>>>(&body)?.result,
-            _ => {
-            },
+            Some(id) => sorted.by_id[id] = body,
+            null => sorted.notifications.push(body),
         }
     }
-    return Result::Ok(analysis);
+    return Result::Ok(sorted);
+}
+
+impl Replies {
+    /// The result of request `id`, which the server must have answered.
+    fn result<R: Deserialize>(&self, id: i32) -> Result<R, String> {
+        let Some(body) = self.by_id.get(id) else {
+            return Result::Err(`wado lsp: no reply to request ${id}`);
+        };
+        return Result::Ok(decode::<Response<R>>(&body)?.result);
+    }
+}
+
+/// Read the first session's output.
+pub fn read_analysis(output: &String) -> Result<Analysis, String> {
+    let sorted = replies(output)?;
+    let mut diagnostics: List<Diagnostic> = [];
+    for let body of sorted.notifications {
+        if decode::<Envelope>(&body)?.method == Some("textDocument/publishDiagnostics") {
+            diagnostics.extend(&decode::<Notified<PublishDiagnostics>>(&body)?.params.diagnostics);
+        }
+    }
+    return Result::Ok(
+        Analysis {
+            legend: sorted.result::<InitializeResult>(INITIALIZE_ID)?.capabilities.semantic_tokens_provider.legend.token_types,
+            tokens: sorted.result::<SemanticTokens>(TOKENS_ID)?.data,
+            hints: sorted.result::<List<InlayHint>>(HINTS_ID)?,
+            diagnostics,
+        },
+    );
 }
 
 /// Read the second session's output: the hover at each position it asked
 /// about, `null` where the server had none.
 pub fn read_hovers(output: &String, count: i32) -> Result<List<Option<Hover>>, String> {
+    let sorted = replies(output)?;
     let mut hovers: List<Option<Hover>> = [];
-    for let _ of 0..<count {
-        hovers.push(null);
-    }
-    for let body of message_bodies(output)? {
-        let Some(id) = decode::<Envelope>(&body)?.id else {
-            continue;
-        };
-        if FIRST_HOVER_ID <= id < FIRST_HOVER_ID + count {
-            hovers[id - FIRST_HOVER_ID] = decode::<Response<Option<Hover>>>(&body)?.result;
-        }
+    for let i of 0..<count {
+        hovers.push(sorted.result::<Option<Hover>>(FIRST_HOVER_ID + i)?);
     }
     return Result::Ok(hovers);
 }

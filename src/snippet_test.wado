@@ -41,7 +41,7 @@ test "render_snippet colours tokens, places a hint after its token, and links a 
     assert html.contains(
         "data-tip=\"s-tip-0\">x</span><span class=\"lsp-inlay lsp-inlay-type\" aria-hidden=\"true\">: i32</span> = 1;",
     );
-    assert html.contains("<div class=\"lsp-tip\" id=\"s-tip-0\" role=\"tooltip\">");
+    assert html.contains("<div class=\"lsp-tip\" id=\"s-tip-0\" role=\"tooltip\" hidden>");
 }
 
 test "render_snippet shares one tip between names the server describes alike" {
