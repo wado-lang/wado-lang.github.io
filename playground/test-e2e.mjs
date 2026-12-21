@@ -221,6 +221,31 @@ try {
         () => true,
         () => false,
       );
+  const runRowHeight = (status, kind) =>
+    landing.evaluate(
+      ([text, err]) => {
+        const el = document.querySelector(".lsp-snippet .lsp-status");
+        const [was, wasErr] = [el.textContent, el.classList.contains("err")];
+        el.textContent = text;
+        el.classList.toggle("err", err);
+        const height = document.querySelector(".lsp-snippet .lsp-run").getBoundingClientRect().height;
+        el.textContent = was;
+        el.classList.toggle("err", wasErr);
+        return height;
+      },
+      [status, kind === "err"],
+    );
+  const longPhase = `compiling · ${"monomorphize ".repeat(20)}`;
+  const [oneLine, longProgress, longError] = [
+    await runRowHeight("starting…"),
+    await runRowHeight(longPhase),
+    await runRowHeight(longPhase, "err"),
+  ];
+  check(
+    "landing status keeps progress to one line and shows an error whole",
+    longProgress === oneLine && longError > oneLine,
+    `one line=${oneLine} long progress=${longProgress} long error=${longError}`,
+  );
   const bakedLayout = await layout();
   const bakedLooks = await looks();
   await landing.unroute("**/runtime/runner.js");

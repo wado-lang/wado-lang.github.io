@@ -253,8 +253,18 @@
   }
   .lsp-run .run-btn { color: var(--paper); background: var(--accent); border-color: var(--accent); }
   .lsp-run button:disabled { opacity: 0.5; cursor: default; }
-  .lsp-status { color: var(--ink-faint); font-size: 0.85rem; }
-  .lsp-status.err { color: var(--accent); }
+  /* Progress, not prose: one line, cut short, so a long phase moves nothing. */
+  .lsp-status {
+    color: var(--ink-faint);
+    font-size: 0.85rem;
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* An error is read, and ends the run: shown whole. */
+  .lsp-status.err { color: var(--accent); white-space: normal; }
   .lsp-output { margin-top: 0; white-space: pre-wrap; }
   .lsp-output .err { color: var(--accent); }
   .lsp-output .dim { color: var(--ink-faint); }
