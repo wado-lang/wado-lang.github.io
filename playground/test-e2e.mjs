@@ -284,31 +284,46 @@ try {
     live && ranLayout === bakedLayout && liveLayout === bakedLayout,
     `live=${live} baked=${bakedLayout} ran=${ranLayout} live=${liveLayout}`,
   );
-  // On a phone the code is wider than the snippet, so it scrolls sideways.
-  const phone = await browser.newPage({ viewport: { width: 360, height: 780 } });
-  await phone.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
-  const phoneBaked = await layout(phone);
-  const statusOneLine = await phone.evaluate(() => {
-    const el = document.querySelector(".lsp-snippet .lsp-status");
-    const height = () => el.getBoundingClientRect().height;
-    const [whole, text] = [height(), el.textContent];
-    el.textContent = "x";
-    const line = height();
-    el.textContent = text;
-    return whole === line;
+  // On a phone the code is wider than the snippet, so it scrolls sideways: under
+  // a scrollbar that takes no room, as phones draw one, and under one that
+  // does, as a desktop may: Playwright hides scrollbars unless told not to.
+  const scrolling = await chromium.launch({
+    executablePath: chromePath(),
+    args: ["--no-sandbox"],
+    ignoreDefaultArgs: ["--hide-scrollbars"],
   });
-  await phone.click(".lsp-snippet .run-btn");
-  const phoneLive = await wentLive(phone);
-  await phone.waitForFunction(() => document.querySelector(".lsp-snippet .lsp-status").textContent.startsWith("done in"), null, {
-    timeout: 180000,
-  }).catch(() => {});
-  const phoneLiveLayout = await layout(phone);
-  await phone.close();
-  check(
-    "landing Run moves nothing on a phone, where the code scrolls sideways",
-    phoneLive && statusOneLine && phoneLiveLayout === phoneBaked,
-    `live=${phoneLive} status on one line=${statusOneLine} baked=${phoneBaked} live=${phoneLiveLayout}`,
-  );
+  for (const [where, host] of [
+    ["a phone", browser],
+    ["a screen as narrow whose scrollbars take room", scrolling],
+  ]) {
+    const phone = await host.newPage({ viewport: { width: 360, height: 780 } });
+    await phone.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+    const phoneBaked = await layout(phone);
+    const statusOneLine = await phone.evaluate(() => {
+      const el = document.querySelector(".lsp-snippet .lsp-status");
+      const height = () => el.getBoundingClientRect().height;
+      const [whole, text] = [height(), el.textContent];
+      el.textContent = "x";
+      const line = height();
+      el.textContent = text;
+      return whole === line;
+    });
+    await phone.click(".lsp-snippet .run-btn");
+    const phoneLive = await wentLive(phone);
+    await phone
+      .waitForFunction(() => document.querySelector(".lsp-snippet .lsp-status").textContent.startsWith("done in"), null, {
+        timeout: 180000,
+      })
+      .catch(() => {});
+    const phoneLiveLayout = await layout(phone);
+    await phone.close();
+    check(
+      `landing Run moves nothing on ${where}, where the code scrolls sideways`,
+      phoneLive && statusOneLine && phoneLiveLayout === phoneBaked,
+      `live=${phoneLive} status on one line=${statusOneLine} baked=${phoneBaked} live=${phoneLiveLayout}`,
+    );
+  }
+  await scrolling.close();
   const liveLooks = await looks();
   const differs = liveLooks.findIndex((d, i) => d !== bakedLooks[i]);
   check(
