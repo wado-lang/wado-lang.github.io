@@ -56,7 +56,9 @@ run = "wado fetch"
 [tasks.blog-build]
 depends = ["fetch-wado", "fetch-deps"]
 description = "Generate the blog and docs: content/*.md -> _site/, upstream docs/*.md -> _site/docs/ via Sheaf"
-run = "wado run ."
+# Sheaf runs `wado lsp` to bake the landing page's snippets, and the child
+# sandbox runs only what the guest is granted: grant it the `wado` mise installed.
+run = 'wado run --process-read "$(command -v wado)" .'
 
 [tasks.blog-test]
 depends = ["fetch-wado", "fetch-deps"]
