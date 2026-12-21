@@ -57,15 +57,19 @@ jobs:
           set -euo pipefail
           rm -rf dist
           mkdir -p dist/blog
-          cp index.html CNAME dist/
+          cp CNAME dist/
           cp -r assets dist/
           cp -r _site/. dist/blog/
+          # Sheaf bakes the landing page's snippets; lift the result to the root.
+          mv dist/blog/landing/index.html dist/index.html
+          rmdir dist/blog/landing
           # Sheaf emits the docs subtree under _site/docs; lift it to /docs.
           mv dist/blog/docs dist/docs
           # A client looks for llms.txt only at the site root.
           mv dist/blog/llms.txt dist/llms.txt
           mkdir -p dist/playground
           cp playground/index.html playground/app.js playground/app.css \
+             playground/landing.js playground/landing.css \
              playground/editor.worker.js dist/playground/
           # Monaco's codicon font is hash-named; copy via find so a zero match
           # doesn't abort the whole-site deploy under `set -e`.

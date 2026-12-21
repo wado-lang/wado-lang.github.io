@@ -185,6 +185,74 @@
   .tok-kw  { color: #7a1c1c; }
   .tok-str { color: #2f5a2f; }
   .tok-fn  { color: #1a1a1a; font-weight: 600; }
+  /* A snippet as wado lsp sees it: semantic tokens, inlay hints, hover tips. */
+  .lsp-snippet { position: relative; }
+  .st-comment { color: #6b665b; font-style: italic; }
+  .st-keyword { color: #7a1c1c; }
+  .st-string { color: #2f5a2f; }
+  .st-number { color: #8a4b08; }
+  .st-function, .st-method { color: #1a1a1a; font-weight: 600; }
+  .st-type, .st-interface, .st-struct, .st-enum, .st-class,
+  .st-typeParameter { color: #1f4e79; }
+  .st-namespace { color: #5b3a7a; }
+  .lsp-hover { cursor: help; border-radius: 2px; }
+  .lsp-hover:hover, .lsp-hover:focus { background: #ece5d6; outline: none; }
+  .lsp-inlay {
+    font-size: 0.85em;
+    color: #8a857a;
+    background: #ece7dc;
+    border-radius: 3px;
+    padding: 0 0.25em;
+    margin: 0 0.1em;
+    user-select: none;
+  }
+  .lsp-pad-left { margin-left: 0.35em; }
+  .lsp-pad-right { margin-right: 0.35em; }
+  .lsp-tip {
+    position: absolute;
+    z-index: 10;
+    max-width: 34rem;
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    padding: 0.1rem 0.75rem;
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  .lsp-tip pre { margin: 0.4rem 0; padding: 0; border-left: 0; background: transparent; }
+  /* A tip's code is highlighted by Sheaf's Markdown, in gale-highlight-wado's classes. */
+  .lsp-tip .keyword { color: #7a1c1c; }
+  .lsp-tip .type { color: #1f4e79; }
+  .lsp-tip .string { color: #2f5a2f; }
+  .lsp-tip .comment { color: #6b665b; font-style: italic; }
+  /* Run turns the snippet live: an editor on the real wado-lsp, and its output. */
+  .lsp-snippet .lsp-code { margin-bottom: 0; }
+  .lsp-editor { margin: 1.1rem 0 0; border-left: 3px solid var(--rule); }
+  .lsp-run {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0.5rem 0 1.1rem;
+  }
+  .lsp-run button {
+    font-family: var(--mono, "JetBrains Mono", Menlo, Consolas, monospace);
+    font-size: 0.8rem;
+    letter-spacing: 0.04em;
+    padding: 0.35em 0.9em;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .lsp-run .run-btn { color: var(--paper); background: var(--accent); border-color: var(--accent); }
+  .lsp-run button:disabled { opacity: 0.5; cursor: default; }
+  .lsp-status { color: var(--ink-faint); font-size: 0.85rem; }
+  .lsp-status.err { color: var(--accent); }
+  .lsp-output { margin-top: 0; white-space: pre-wrap; }
+  .lsp-output .err { color: var(--accent); }
+  .lsp-output .dim { color: var(--ink-faint); }
 
   table {
     width: 100%;
@@ -325,15 +393,7 @@
 
 <h2>A First Look</h2>
 
-<pre><code><span class="tok-com">#!/usr/bin/env wado run</span>
-<span class="tok-com">// Hello World in Wado</span>
-
-<span class="tok-kw">use</span> { println, Stdout } <span class="tok-kw">from</span> <span class="tok-str">"core:cli"</span>;
-
-<span class="tok-kw">export fn</span> <span class="tok-fn">run</span>() <span class="tok-kw">with</span> Stdout {
-    <span class="tok-fn">println</span>(<span class="tok-str">"Hello, world!"</span>);
-}
-</code></pre>
+<!-- lsp-snippet: landing/hello.wado -->
 
 <p>
   A few lines, but a lot is on display: a <strong>shebang</strong> for one-file
@@ -341,6 +401,14 @@
   (<code>core:cli</code>), an <code>export</code> entrypoint into the
   <code>wasi:cli/command</code> world, and — the surprising part — a
   <code>with Stdout</code> clause that puts the side effect in the function's type.
+</p>
+
+<p>
+  The grey <code>: String</code> and <code>message:</code> are inlay hints, and
+  a name shows its signature when you hover it. Both come from
+  <code>wado lsp</code>, run on this snippet when the site was built. Press
+  <strong>Run</strong> and the compiler and the language server load into this
+  page: the snippet becomes an editor you can change and run again.
 </p>
 
 <p>
@@ -482,6 +550,71 @@ wado run hello.wado</code></pre>
 </main>
 
 <script>
+  // A baked snippet's hover tip: shown under the name the pointer or focus is on.
+  (function () {
+    var shown = null;
+    function hide() {
+      if (shown) { shown.hidden = true; shown = null; }
+    }
+    function show(name) {
+      var tip = document.getElementById(name.dataset.tip);
+      if (!tip) return;
+      hide();
+      var box = name.closest(".lsp-snippet");
+      var at = name.getBoundingClientRect();
+      var origin = box.getBoundingClientRect();
+      tip.hidden = false;
+      tip.style.left = (at.left - origin.left) + "px";
+      tip.style.top = (at.bottom - origin.top + 4) + "px";
+      shown = tip;
+    }
+    document.querySelectorAll(".lsp-hover").forEach(function (name) {
+      name.addEventListener("mouseenter", function () { show(name); });
+      name.addEventListener("focus", function () { show(name); });
+      name.addEventListener("mouseleave", hide);
+      name.addEventListener("blur", hide);
+    });
+  })();
+
+  // Run loads the playground's toolchain, which turns the baked snippet into an
+  // editor on the real language server, and runs it. Until then the page loads
+  // none of it.
+  (function () {
+    document.querySelectorAll(".lsp-snippet").forEach(function (snippet) {
+      var runButton = snippet.querySelector(".run-btn");
+      var stopButton = snippet.querySelector(".stop-btn");
+      var statusEl = snippet.querySelector(".lsp-status");
+      var outputEl = snippet.querySelector(".lsp-output");
+      var loading = false;
+      runButton.addEventListener("click", function () {
+        if (loading) return;
+        if (typeof WebAssembly.Suspending !== "function") {
+          statusEl.textContent = "Running needs a JSPI-capable browser — Chrome or Chromium 137+.";
+          statusEl.classList.add("err");
+          return;
+        }
+        loading = true;
+        runButton.disabled = true;
+        statusEl.textContent = "loading the compiler…";
+        var css = document.createElement("link");
+        css.rel = "stylesheet";
+        css.href = "/playground/landing.css";
+        document.head.appendChild(css);
+        import("/playground/landing.js").then(function (toolchain) {
+          return toolchain.goLive(snippet, {
+            runButton: runButton, stopButton: stopButton, statusEl: statusEl, outputEl: outputEl,
+          });
+        }).catch(function (err) {
+          console.error(err);
+          statusEl.textContent = "could not load the compiler";
+          statusEl.classList.add("err");
+          runButton.disabled = false;
+          loading = false;
+        });
+      });
+    });
+  })();
+
   (function () {
     function copyText(text) {
       if (navigator.clipboard && navigator.clipboard.writeText) {

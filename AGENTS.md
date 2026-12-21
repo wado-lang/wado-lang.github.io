@@ -2,9 +2,10 @@
 
 Notes for AI agents working on this repository.
 
-The site is a static landing page (`index.html` and `assets/`) plus four
-generated parts: the blog and the Wado docs, both from Sheaf, the playground,
-and the GPT-2 page. One deploy publishes them all.
+The site is a landing page (`index.html` and `assets/`) plus four generated
+parts: the blog and the Wado docs, both from Sheaf, the playground, and the
+GPT-2 page. Sheaf also bakes the landing page's snippets. One deploy publishes
+them all.
 
 ## Rules
 
@@ -42,10 +43,10 @@ so the output is safe by construction. The exception is what Marl hands to
 `src/render_hook.wado`, fenced code and HTML comments: it inserts the result
 verbatim, so that file keeps it safe. Comments stay in the page.
 
-All I/O is in `src/main.wado`, through `core:fs`. The rest is pure and tested
-without I/O. Each run replaces `_site/`. An unreadable input, an unparseable
-post, or an unwritable output fails the run with a non-zero status, because the
-deploy publishes whatever `_site/` holds.
+All I/O is in `src/main.wado`, through `core:fs` and `core:process`. The rest
+is pure and tested without I/O. Each run replaces `_site/`. An unreadable
+input, an unparseable post, or an unwritable output fails the run with a
+non-zero status, because the deploy publishes whatever `_site/` holds.
 
 ### Posts
 
@@ -112,6 +113,31 @@ preamble says how to address both families by slug.
 There is no `llms-full.txt`. It is not part of the proposal, the specification
 and the standard library together come to about 250K tokens, and
 `cheatsheet.md` is already the one file that lets a model write Wado.
+
+### Landing page
+
+`index.html` is the landing page's source. Each `<!-- lsp-snippet: PATH -->`
+in it becomes the Wado file at `PATH` (under `landing/`) as `wado lsp` sees
+it: coloured by its semantic tokens, with its inlay hints in place and a hover
+tip on each name. The page shows all of it before it loads anything. Sheaf
+writes the result to `_site/landing/index.html`, and the deploy lifts it to the
+site root, so the raw `index.html` served locally shows no snippet.
+
+`src/lsp.wado` writes each `wado lsp` session whole and reads its output back.
+One session asks for the tokens and the hints, and a second for a hover on
+every name. The `wado` on `PATH` answers, the one `mise.lock` pins, which
+`blog-build` grants the child sandbox with `--process-read`. An error it
+reports in a snippet fails the build, as does a request it fails or leaves
+unanswered. `src/snippet.wado` renders the answers, and the page's script
+positions a tip under the name it describes.
+
+Every baked snippet carries a Run button. The first press loads the
+playground's `landing.js` bundle, which replaces the baked code with a Monaco
+editor on the real language server and runs it. Until then the page fetches
+nothing of the toolchain, and a load that fails leaves the snippet baked. The
+playground's e2e test drives it. A page holds one snippet: the Monaco adapter
+(`playground/src/lsp-monaco.js`) serves one document, so a second live editor
+would need it to answer by model first.
 
 ### Link check
 

@@ -3,9 +3,9 @@
 // jco bundle, workers — is staged into ./runtime/ by `mise run
 // playground-runtime` and consumed as-is; this bundle owns only the UI.
 
-import * as monaco from "monaco-editor";
-import { wadoLanguage, wadoLanguageConfiguration, wadoPaperTheme } from "./wado-monarch.js";
+import { createWadoEditor, jspiSupported, monaco } from "./wado-monaco.js";
 import { attachWadoLsp } from "./lsp-monaco.js";
+import { loadRunner, wireRunPanel } from "./run-panel.js";
 import { encodeSource, sharedSourceFromHash, shareUrl } from "./share.js";
 
 const RUNTIME = new URL("./runtime/", import.meta.url);
@@ -27,97 +27,20 @@ const shareButton = $("share");
 const statusEl = $("status");
 const outputEl = $("output");
 
-const jspiSupported = typeof WebAssembly.Suspending === "function";
-
-self.MonacoEnvironment = {
-  getWorker: () => new Worker(new URL("./editor.worker.js", import.meta.url), { type: "module" }),
-};
-
-monaco.languages.register({ id: "wado", extensions: [".wado"] });
-monaco.languages.setMonarchTokensProvider("wado", wadoLanguage);
-monaco.languages.setLanguageConfiguration("wado", wadoLanguageConfiguration);
-monaco.editor.defineTheme("wado-paper", wadoPaperTheme);
-
 const narrow = matchMedia("(max-width: 800px)");
 
 const initialSource = (await sharedSourceFromHash()) ?? DEFAULT_SOURCE;
 
-const editor = monaco.editor.create($("editor"), {
-  value: initialSource,
-  language: "wado",
-  theme: "wado-paper",
-  fontFamily: '"JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace',
-  fontSize: 14,
-  minimap: { enabled: false },
-  automaticLayout: true,
-  scrollBeyondLastLine: false,
+const editor = createWadoEditor($("editor"), initialSource, {
   padding: { top: 12 },
-  "semanticHighlighting.enabled": true,
   wordWrap: narrow.matches ? "on" : "off",
 });
 
 narrow.addEventListener("change", (e) => editor.updateOptions({ wordWrap: e.matches ? "on" : "off" }));
 
-function setStatus(text, kind = "") {
-  statusEl.textContent = text;
-  statusEl.className = kind;
-}
-
-function appendOutput(text, kind) {
-  const span = document.createElement("span");
-  span.className = kind;
-  span.textContent = text;
-  outputEl.appendChild(span);
-  outputEl.scrollTop = outputEl.scrollHeight;
-}
-
-const { runInWorker } = await import(new URL("runner.js", RUNTIME).href);
-
-let job = null;
-
-function onEvent(e) {
-  if (e.type === "stage") setStatus(`${e.stage}…`);
-  // Fine-grained compiler phase (parse, monomorphize, codegen, …): refine the
-  // "compiling…" status so a slow (mobile) compile visibly stays alive.
-  else if (e.type === "phase") setStatus(`compiling · ${e.name}`);
-  else if (e.type === "output") appendOutput(e.text, e.stream === "stdout" ? "out" : "err");
-}
-
-async function run() {
-  if (!jspiSupported || job) return;
-  outputEl.textContent = "";
-  runButton.disabled = true;
-  stopButton.disabled = false;
-  setStatus("starting…");
-  const t0 = performance.now();
-  job = runInWorker({ source: editor.getValue(), stdin: "", args: [], files: {}, onEvent });
-  try {
-    const { exitCode } = await job.result;
-    const ms = Math.round(performance.now() - t0);
-    setStatus(exitCode === 0 ? `done in ${ms} ms` : `exited with ${exitCode} in ${ms} ms`);
-    if (!outputEl.textContent) appendOutput("(no output)\n", "dim");
-  } catch (err) {
-    if (err.message === "cancelled") setStatus("stopped");
-    else {
-      appendOutput(`${err.message}\n`, "err");
-      setStatus("error", "err");
-    }
-  } finally {
-    job = null;
-    runButton.disabled = false;
-    stopButton.disabled = true;
-  }
-}
-
-function stop() {
-  if (!job) return;
-  appendOutput("program stopped\n", "err");
-  job.cancel();
-}
-
-runButton.addEventListener("click", run);
-stopButton.addEventListener("click", stop);
-editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, run);
+const runInWorker = await loadRunner(RUNTIME);
+const { run, setStatus } = wireRunPanel({ editor, runInWorker, runButton, stopButton, statusEl, outputEl });
+editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => jspiSupported && run());
 
 const MAX_SHARE_URL = 8000;
 

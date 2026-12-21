@@ -12,7 +12,9 @@ authors = ["FUJI Goro <g.psy.va@gmail.com>"]
 
 [test]
 # The GPT-2 page's component is its own package, built by `mise run gpt2-build`.
-exclude = ["gpt2/**"]
+# The landing page's snippets are programs of their own, which the build hands
+# to `wado lsp`, and fails on any error it reports.
+exclude = ["gpt2/**", "landing/**"]
 
 [registries]
 default = "oci://ghcr.io"

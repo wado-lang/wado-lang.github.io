@@ -1,0 +1,7 @@
+#!/usr/bin/env wado run
+use { println, Stdout } from "core:cli";
+
+export fn run() with Stdout {
+    let name = "world";
+    println(`Hello, ${name}!`);
+}

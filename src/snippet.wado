@@ -1,0 +1,165 @@
+//! A Wado snippet rendered as the language server sees it (pure; no I/O): coloured
+//! by its semantic tokens, with its inlay hints in place and a hover tip on each
+//! name the server describes.
+
+use { HashMap } from "core:collections";
+use { escape_text, escape_attr } from "./escape.wado";
+use { render } from "./markdown.wado";
+use { Position, InlayHint, Hover } from "./lsp.wado";
+
+/// A semantic token, its columns in UTF-16 code units as LSP counts them.
+pub struct Token {
+    pub line: i32,
+    pub start: i32,
+    pub length: i32,
+    pub kind: String,
+}
+
+/// The token kinds a reader may hover: the names. A keyword, a literal and an
+/// operator say nothing a hover would add.
+global HOVERABLE: List<String> = [
+    "namespace", "type", "typeParameter", "parameter", "variable", "property", "enumMember", "function", "method",
+    "struct", "enum", "interface", "class",
+];
+
+/// Decode LSP's relative token encoding: five integers per token, the line
+/// and start each relative to the token before.
+pub fn decode_tokens(data: &List<i32>, legend: &List<String>) -> List<Token> {
+    assert data.len() % 5 == 0, "semantic token data comes in fives";
+    let mut tokens: List<Token> = [];
+    let mut line = 0;
+    let mut start = 0;
+    for let i of (0..<data.len()).into_iter().step_by(5) {
+        if data[i] != 0 {
+            line += data[i];
+            start = 0;
+        }
+        start += data[i + 1];
+        let kind = data[i + 3];
+        assert 0 <= kind < legend.len(), "a token kind outside the server's legend";
+        tokens.push(Token { line, start, length: data[i + 2], kind: legend[kind] });
+    }
+    return tokens;
+}
+
+/// Where to ask for a hover: the start of each name.
+pub fn hover_positions(tokens: &List<Token>) -> List<Position> {
+    let mut positions: List<Position> = [];
+    for let t of tokens {
+        if HOVERABLE.contains(&t.kind) {
+            positions.push(Position { line: t.line, character: t.start });
+        }
+    }
+    return positions;
+}
+
+/// The HTML of a snippet. `id` names it within the page, so its tips' ids stay
+/// apart from another snippet's. `hovers[i]` answers `hover_positions(tokens)[i]`.
+pub fn render_snippet(
+    id: String,
+    source: &String,
+    tokens: &List<Token>,
+    hints: &List<InlayHint>,
+    hovers: &List<Option<Hover>>,
+) -> String {
+    let positions = hover_positions(tokens);
+    assert positions.len() == hovers.len(), "one hover answer per position asked";
+    let mut tip_of_html = HashMap::<String, String>::new();
+    let mut tip_ids = HashMap::<String, String>::new();
+    let mut tips: List<String> = [];
+    for let [i, p] of positions.into_iter().enumerate() {
+        let Some(hover) = hovers[i] else {
+            continue;
+        };
+        let html = render(hover.contents.value);
+        let tip_id = match tip_of_html.get(html) {
+            Some(known) => known,
+            null => {
+                let fresh = `${id}-tip-${tips.len()}`;
+                tips.push(`<div class="lsp-tip" id="${escape_attr(fresh)}" role="tooltip" hidden>${html}</div>`);
+                tip_of_html[html] = fresh;
+                fresh;
+            },
+        };
+        tip_ids[at_key(p.line, p.character)] = tip_id;
+    }
+    let mut code = "";
+    for let [n, line] of source.trim_suffix("\n").split("\n").enumerate() {
+        if n > 0 {
+            code.push_str("\n");
+        }
+        code.push_str(render_line(n, &line.to_string(), tokens, hints, &tip_ids));
+    }
+    return `<div class="lsp-snippet" id="${escape_attr(id)}"><pre class="lsp-code"><code>${code}</code></pre>${tips.join(
+        "",
+    )}${RUN_PANEL}</div>`;
+}
+
+/// What makes a snippet live: the page's script turns it into an editor on the
+/// real language server when Run is pressed, and shows the program's output.
+global RUN_PANEL: String = "<div class=\"lsp-run\"><button type=\"button\" class=\"run-btn\">Run</button><button type=\"button\" class=\"stop-btn\" hidden disabled>Stop</button><span class=\"lsp-status\">Compiles and runs here, in your browser.</span></div><pre class=\"lsp-output\" hidden></pre>";
+
+fn at_key(line: i32, character: i32) -> String {
+    return `${line}:${character}`;
+}
+
+fn render_hint(hint: &InlayHint) -> String {
+    let mut class = if hint.kind == 1 { "lsp-inlay lsp-inlay-type" } else { "lsp-inlay lsp-inlay-parameter" };
+    if hint.padding_left {
+        class.push_str(" lsp-pad-left");
+    }
+    if hint.padding_right {
+        class.push_str(" lsp-pad-right");
+    }
+    return `<span class="${class}" aria-hidden="true">${escape_text(hint.label.trim().to_string())}</span>`;
+}
+
+fn open_token(token: &Token, tip: Option<String>) -> String {
+    let class = `st-${token.kind}`;
+    if let Some(tip_id) = tip {
+        return `<span class="${class} lsp-hover" tabindex="0" aria-describedby="${escape_attr(tip_id)}" data-tip="${escape_attr(
+            tip_id,
+        )}">`;
+    }
+    return `<span class="${class}">`;
+}
+
+fn render_line(
+    n: i32,
+    line: &String,
+    tokens: &List<Token>,
+    hints: &List<InlayHint>,
+    tip_ids: &HashMap<String, String>,
+) -> String {
+    let mut out = "";
+    let mut col = 0;
+    let mut open_until = -1;
+    for let c of line.chars() {
+        if col == open_until {
+            out.push_str("</span>");
+            open_until = -1;
+        }
+        for let h of hints {
+            if h.position.line == n && h.position.character == col {
+                out.push_str(render_hint(h));
+            }
+        }
+        for let t of tokens {
+            if t.line == n && t.start == col && open_until < 0 {
+                out.push_str(open_token(t, tip_ids.get(at_key(n, col))));
+                open_until = col + t.length;
+            }
+        }
+        out.push_str(escape_text(c.to_string()));
+        col += if c as u32 >= 0x10000 { 2 } else { 1 };
+    }
+    if open_until >= 0 {
+        out.push_str("</span>");
+    }
+    for let h of hints {
+        if h.position.line == n && h.position.character >= col {
+            out.push_str(render_hint(h));
+        }
+    }
+    return out;
+}

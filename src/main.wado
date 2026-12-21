@@ -5,10 +5,17 @@ use { build, Post } from "./post.wado";
 use { build_doc, Doc } from "./doc.wado";
 use { build_site, build_docs, build_llms, SiteFile } from "./site.wado";
 use { check_links } from "./linkcheck.wado";
+use { Command, Process, ProcessError } from "core:process";
+use lsp from "./lsp.wado";
+use { decode_tokens, hover_positions, render_snippet } from "./snippet.wado";
 
 global CONTENT_DIR: String = "content";
 global DOCS_DIR: String = ".tmp/wado/docs";
 global OUT_DIR: String = "_site";
+global LANDING_PAGE: String = "index.html";
+global LANDING_OUT: String = "landing/index.html";
+/// Where a snippet goes in the landing page: this comment, naming its file.
+global SNIPPET_MARK: String = "<!-- lsp-snippet: ";
 
 /// Why the run stopped, ready to print. Every failure reaches `run` as one.
 type BuildError = String;
@@ -20,7 +27,14 @@ impl From<fs::FsError> for BuildError {
     }
 }
 
-export fn run() with (Stdout, Stderr, Preopens, Exit) {
+/// `ProcessError` already names the program, so `?` adds no context.
+impl From<ProcessError> for BuildError {
+    fn from(value: ProcessError) -> BuildError {
+        return `${value}`;
+    }
+}
+
+export fn run() with (Stdout, Stderr, Preopens, Process, Exit) {
     if let Err(e) = generate() {
         eprintln(`sheaf: ${e}`);
         exit_error();
@@ -29,13 +43,18 @@ export fn run() with (Stdout, Stderr, Preopens, Exit) {
 
 /// Generate the whole site. Any unreadable input or unwritable output fails the
 /// run: a half-generated site that exits 0 is one the deploy would publish.
-fn generate() -> Result<(), BuildError> with (Stdout, Stderr, Preopens) {
+fn generate() -> Result<(), BuildError> with (Stdout, Stderr, Preopens, Process) {
     let posts = read_posts()?;
     let docs = read_docs()?;
     let mut files = build_site(&posts);
     files.extend(&build_docs(&docs));
     files.push(build_llms(&posts, &docs));
+    let landing = bake_landing(fs::read_to_string(&LANDING_PAGE)?)?;
     write_site(&files)?;
+    // The deploy lifts the landing page to the site root, where its relative
+    // links resolve, so the link check, which reads it under `/blog/`, skips it.
+    fs::create_dir_all(&`${OUT_DIR}/landing`)?;
+    fs::write(&`${OUT_DIR}/${LANDING_OUT}`, &landing)?;
     println(`sheaf: generated ${files.len()} file(s) from ${posts.len()} post(s) and ${docs.len()} doc(s)`);
     report_broken_links(&files);
     return Result::Ok(());
@@ -81,6 +100,55 @@ fn read_markdown(dir: &String, exclude: &List<String>) -> Result<List<[String, S
         out.push([entry.name, fs::read_to_string(&`${dir}/${entry.name}`)?]);
     }
     return Result::Ok(out);
+}
+
+/// The landing page with each snippet it marks baked in: what the language
+/// server says of it, asked of `wado lsp` now, so the page shows it before it
+/// loads anything.
+fn bake_landing(page: String) -> Result<String, BuildError> with (Preopens, Process) {
+    let mut out = "";
+    let mut rest = page;
+    while let Some([before, after]) = rest.split_once(&SNIPPET_MARK) {
+        let Some([path, tail]) = after.split_once(" -->") else {
+            return Result::Err(`${LANDING_PAGE}: an unclosed snippet mark`);
+        };
+        out.push_str(before);
+        out.push_str(bake_snippet(path.to_string())?);
+        rest = tail.to_string();
+    }
+    out.push_str(rest);
+    return Result::Ok(out);
+}
+
+fn bake_snippet(path: String) -> Result<String, BuildError> with (Preopens, Process) {
+    let source = fs::read_to_string(&path)?;
+    let uri = `file:///snippet/${path}`;
+    let analysis = lsp::read_analysis(&ask_lsp(lsp::analysis_session(&uri, &source))?)?;
+    for let d of analysis.diagnostics {
+        if d.severity == 1 {
+            return Result::Err(`${path}:${d.range.start.line + 1}:${d.range.start.character + 1}: ${d.message}`);
+        }
+    }
+    let tokens = decode_tokens(&analysis.tokens, &analysis.legend);
+    let positions = hover_positions(&tokens);
+    let hovers = lsp::read_hovers(&ask_lsp(lsp::hover_session(&uri, &source, &positions))?, positions.len())?;
+    let id = path.trim_suffix(".wado").replace("/", "-");
+    return Result::Ok(render_snippet(id, &source, &tokens, &analysis.hints, &hovers));
+}
+
+/// Run one session of `wado lsp`, the `wado` on `PATH`, and return what it
+/// wrote.
+fn ask_lsp(session: String) -> Result<String, BuildError> with Process {
+    let mut child = Command::new("wado").arg("lsp").stdin_piped().stdout_piped().spawn()?;
+    let stdin = child.stdin.take().unwrap();
+    stdin.write_all(session.bytes().collect());
+    builtin::drop(stdin);
+    let output = child.stdout.take().unwrap().read_to_end_bytes();
+    let status = child.wait()?;
+    if !status matches { Exited(0) } {
+        return Result::Err(`wado lsp: ended with ${status:?}`);
+    }
+    return Result::Ok(String::from_utf8_lossy(output));
 }
 
 /// Replace the output tree, so a page an earlier run wrote and this one does not

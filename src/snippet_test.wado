@@ -1,0 +1,88 @@
+use { decode_tokens, hover_positions, render_snippet, Token } from "./snippet.wado";
+use { Hover, InlayHint, MarkupContent } from "./lsp.wado";
+
+global LEGEND: List<String> = ["keyword", "variable", "string"];
+
+fn hover(value: String) -> Option<Hover> {
+    return Some(Hover {
+        contents: MarkupContent { kind: "markdown", value },
+    });
+}
+
+test "decode_tokens resolves each line and start against the token before" {
+    let tokens = decode_tokens(&[0, 0, 3, 0, 0, 0, 4, 1, 1, 0, 1, 2, 3, 2, 0], &LEGEND);
+    assert tokens.len() == 3;
+    assert tokens[1].line == 0 && tokens[1].start == 4 && tokens[1].kind == "variable";
+    assert tokens[2].line == 1 && tokens[2].start == 2 && tokens[2].length == 3;
+}
+
+test "hover_positions asks only about names" {
+    let tokens = decode_tokens(&[0, 0, 3, 0, 0, 0, 4, 1, 1, 0], &LEGEND);
+    let positions = hover_positions(&tokens);
+    assert positions.len() == 1;
+    assert positions[0].character == 4;
+}
+
+test "render_snippet colours tokens, places a hint after its token, and links a tip" {
+    let source = "let x = 1;\n";
+    let tokens: List<Token> = [
+        { line: 0, start: 0, length: 3, kind: "keyword" },
+        { line: 0, start: 4, length: 1, kind: "variable" },
+    ];
+    let hints: List<InlayHint> = [
+        {
+            position: { line: 0, character: 5 },
+            label: ": i32",
+            kind: 1,
+        },
+    ];
+    let html = render_snippet("s", &source, &tokens, &hints, &[hover("`x`")]);
+    assert html.contains("<span class=\"st-keyword\">let</span> ");
+    assert html.contains(
+        "data-tip=\"s-tip-0\">x</span><span class=\"lsp-inlay lsp-inlay-type\" aria-hidden=\"true\">: i32</span> = 1;",
+    );
+    assert html.contains("<div class=\"lsp-tip\" id=\"s-tip-0\" role=\"tooltip\" hidden>");
+}
+
+test "render_snippet carries the Run button that makes it live, and an output pane" {
+    let html = render_snippet("s", &"x", &[], &[], &[]);
+    assert html.contains("<button type=\"button\" class=\"run-btn\">Run</button>");
+    assert html.contains("<pre class=\"lsp-output\" hidden></pre>");
+}
+
+test "render_snippet shares one tip between names the server describes alike" {
+    let source = "x x";
+    let tokens: List<Token> = [
+        { line: 0, start: 0, length: 1, kind: "variable" },
+        { line: 0, start: 2, length: 1, kind: "variable" },
+    ];
+    let html = render_snippet("s", &source, &tokens, &[], &[
+        hover("`x`"),
+        hover("`x`"),
+    ]);
+    assert !html.contains("s-tip-1");
+    assert html.split("data-tip=\"s-tip-0\"").count() == 3;
+}
+
+test "render_snippet escapes the source and counts columns in UTF-16 units" {
+    let source = "\"😀\" < y";
+    let tokens: List<Token> = [
+        { line: 0, start: 7, length: 1, kind: "variable" },
+    ];
+    let html = render_snippet("s", &source, &tokens, &[], &[null]);
+    assert html.contains("\"😀\" &lt; <span class=\"st-variable\">y</span>");
+}
+
+test "a hint past a line's last character goes at its end" {
+    let tokens: List<Token> = [];
+    let hints: List<InlayHint> = [
+        {
+            position: { line: 0, character: 1 },
+            label: "x: ",
+            kind: 2,
+            padding_right: true,
+        },
+    ];
+    let html = render_snippet("s", &"f", &tokens, &hints, &[]);
+    assert html.contains("f<span class=\"lsp-inlay lsp-inlay-parameter lsp-pad-right\" aria-hidden=\"true\">x:</span>");
+}
