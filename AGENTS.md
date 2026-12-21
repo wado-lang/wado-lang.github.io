@@ -131,11 +131,15 @@ reports in a snippet fails the build, as does a request it fails or leaves
 unanswered. `src/snippet.wado` renders the answers, and the page's script
 positions a tip under the name it describes.
 
-Every baked snippet carries a Run button. The first press loads the
-playground's `landing.js` bundle, which replaces the baked code with a Monaco
-editor on the real language server and runs it. Until then the page fetches
-nothing of the toolchain, and a load that fails leaves the snippet baked. The
-playground's e2e test drives it. A page holds one snippet: the Monaco adapter
+Every baked snippet carries a run panel, laid out whole from the start. The
+first press of Run loads the playground's `landing.js` bundle, which runs the
+program and replaces the baked code with a Monaco editor on the real language
+server once the server has drawn it. The editor takes its theme, font and
+spacing from the page's CSS for the baked code, so the swap moves and recolours
+nothing; that CSS is set in Monaco's terms, whole pixels included. Until then
+the page fetches nothing of the toolchain, and a failed load of the runner
+leaves the snippet baked. The playground's e2e test drives it and holds the two
+views to one look. A page holds one snippet: the Monaco adapter
 (`playground/src/lsp-monaco.js`) serves one document, so a second live editor
 would need it to answer by model first.
 

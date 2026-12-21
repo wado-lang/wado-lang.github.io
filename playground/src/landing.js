@@ -1,62 +1,153 @@
 // The landing page's live snippet. The page shows each snippet as Sheaf baked
-// it, and loads this bundle only when a reader presses Run: the baked code
-// becomes an editor backed by the real wado-lsp, and the program runs in the
-// browser, as on the playground page.
+// it, and loads this bundle only when a reader presses Run: the program runs in
+// the browser, as on the playground page, and the baked code becomes an editor
+// backed by the real wado-lsp. The editor takes its look from the baked code,
+// so the swap changes nothing a reader sees.
 
 import { createWadoEditor, monaco } from "./wado-monaco.js";
-import { attachWadoLsp } from "./lsp-monaco.js";
+import { wadoLanguageConfiguration, wadoPaperTheme } from "./wado-monarch.js";
+import { bindWadoLsp, startWadoLsp } from "./lsp-monaco.js";
 import { loadRunner, wireRunPanel } from "./run-panel.js";
 
 const RUNTIME = new URL("./runtime/", import.meta.url);
+const THEME = "wado-landing";
 
 /** The source a baked snippet shows: its code without the inlay hints. */
-function bakedSource(snippet) {
-  const code = snippet.querySelector("code").cloneNode(true);
-  for (const hint of code.querySelectorAll(".lsp-inlay")) hint.remove();
-  return code.textContent;
+function bakedSource(code) {
+  const copy = code.cloneNode(true);
+  for (const hint of copy.querySelectorAll(".lsp-inlay")) hint.remove();
+  return copy.textContent;
+}
+
+/** A computed `rgb(r, g, b)` as Monaco's `rrggbb`. */
+function hex(rgb) {
+  return rgb
+    .match(/\d+/g)
+    .slice(0, 3)
+    .map((n) => Number(n).toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/** The computed style of a span of `className` inside `code`. */
+function probe(code, className) {
+  const span = document.createElement("span");
+  span.className = className;
+  code.append(span);
+  const { color, backgroundColor, fontStyle, fontWeight, fontSize } = getComputedStyle(span);
+  span.remove();
+  return { color, backgroundColor, fontStyle, fontWeight, fontSize };
 }
 
 /**
- * Replace `snippet`'s baked code with an editor holding the same source, wire
- * the panel's buttons to run it, and run it once. The editor grows with its
- * content, so the page scrolls rather than the editor. Everything that can fail
- * to load loads before the snippet changes, so a failed load leaves it baked
- * and Run can try again.
+ * A Monaco theme drawn from the baked code's stylesheet: each token type takes
+ * what its `st-*` class gives it, and the inlay hints what `.lsp-inlay` does,
+ * so the page's CSS is the one palette both views read.
+ */
+function themeFromPage(code, tokenTypes) {
+  const text = hex(probe(code, "").color);
+  const rules = tokenTypes.map((type) => {
+    const s = probe(code, `st-${type}`);
+    const fontStyle = [s.fontStyle === "italic" ? "italic" : "", Number(s.fontWeight) >= 600 ? "bold" : ""]
+      .filter(Boolean)
+      .join(" ");
+    return { token: type, foreground: hex(s.color), fontStyle };
+  });
+  const inlay = probe(code, "lsp-inlay");
+  return {
+    base: "vs",
+    inherit: false,
+    rules: [{ token: "", foreground: text }, ...rules],
+    colors: {
+      ...wadoPaperTheme.colors,
+      "editor.background": `#${hex(getComputedStyle(code.parentElement).backgroundColor)}`,
+      "editor.foreground": `#${text}`,
+      "editorInlayHint.foreground": `#${hex(inlay.color)}`,
+      "editorInlayHint.background": `#${hex(inlay.backgroundColor)}`,
+    },
+  };
+}
+
+/** Editor options that lay the code out as the baked `pre` does. */
+function geometryFromPage(pre, code) {
+  const s = getComputedStyle(pre);
+  return {
+    fontFamily: s.fontFamily,
+    fontSize: parseFloat(s.fontSize),
+    lineHeight: parseFloat(s.lineHeight),
+    padding: { top: parseFloat(s.paddingTop), bottom: parseFloat(s.paddingBottom) },
+    lineDecorationsWidth: parseFloat(s.paddingLeft),
+    inlayHints: { fontSize: parseFloat(probe(code, "lsp-inlay").fontSize), padding: true },
+  };
+}
+
+/**
+ * Run `snippet`'s program, and replace its baked code with an editor on the
+ * real language server once the server is up. The editor grows with its
+ * content, so the page scrolls rather than the editor. A failed load of the
+ * runner leaves the snippet baked, and Run can try again.
  */
 export async function goLive(snippet, { runButton, stopButton, statusEl, outputEl }) {
   const runInWorker = await loadRunner(RUNTIME);
-  const source = bakedSource(snippet);
+  const pre = snippet.querySelector(".lsp-code");
+  const code = pre.querySelector("code");
+  let source = () => bakedSource(code);
+  const { run, setStatus } = wireRunPanel({
+    source: () => source(),
+    runInWorker,
+    runButton,
+    stopButton,
+    statusEl,
+    outputEl,
+  });
+  // The program runs on the baked code while the server starts: the baked code
+  // already shows what the server would, so it stays until the server can.
+  const firstRun = run();
+  const server = await startWadoLsp(RUNTIME).catch((err) => {
+    console.error(err);
+    return null;
+  });
+
+  // The editor is drawn hidden over the baked code, and takes its place only
+  // once it shows the server's tokens and hints, as the baked code does.
+  monaco.editor.defineTheme(THEME, themeFromPage(code, server?.legend?.tokenTypes ?? []));
+  // Brackets take their token's colour, as in the baked code, not a pair's.
+  monaco.languages.setLanguageConfiguration("wado", { ...wadoLanguageConfiguration, colorizedBracketPairs: [] });
   const host = document.createElement("div");
   host.className = "lsp-editor";
-  snippet.querySelector(".lsp-code").replaceWith(host);
-  for (const tip of snippet.querySelectorAll(".lsp-tip")) tip.remove();
-
-  const editor = createWadoEditor(host, source, {
+  const overlay = { position: "absolute", visibility: "hidden", margin: "0" };
+  Object.assign(host.style, overlay, {
+    top: `${pre.offsetTop}px`,
+    left: `${pre.offsetLeft}px`,
+    width: `${pre.offsetWidth}px`,
+  });
+  snippet.append(host);
+  const editor = createWadoEditor(host, source(), {
+    ...geometryFromPage(pre, code),
+    theme: THEME,
     lineNumbers: "off",
     folding: false,
     glyphMargin: false,
     renderLineHighlight: "none",
     overviewRulerLanes: 0,
+    guides: { indentation: false },
     scrollbar: { vertical: "hidden", alwaysConsumeMouseWheel: false },
     fixedOverflowWidgets: true,
-    padding: { top: 12, bottom: 12 },
   });
   const fit = () => {
     host.style.height = `${editor.getContentHeight()}px`;
   };
   editor.onDidContentSizeChange(fit);
   fit();
+  if (server) {
+    await bindWadoLsp(monaco, editor, server);
+    // Monaco draws what the providers returned on its next frame.
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  } else firstRun.then(() => setStatus("language server failed to start", "err"));
 
-  stopButton.hidden = false;
-  outputEl.hidden = false;
-  const { run, setStatus } = wireRunPanel({ editor, runInWorker, runButton, stopButton, statusEl, outputEl });
+  for (const prop of [...Object.keys(overlay), "top", "left", "width"]) host.style[prop] = "";
+  pre.replaceWith(host);
+  for (const tip of snippet.querySelectorAll(".lsp-tip")) tip.remove();
+  source = () => editor.getValue();
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, run);
-  // The runner and the language server each load the compiler. Starting the
-  // server after the run keeps the first Run from waiting on two downloads at
-  // once, and lets the browser's cache answer the second.
-  await run();
-  attachWadoLsp(monaco, editor, RUNTIME).catch((err) => {
-    console.error(err);
-    setStatus("language server failed to start", "err");
-  });
 }
