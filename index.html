@@ -253,7 +253,10 @@
   }
   .lsp-run .run-btn { color: var(--paper); background: var(--accent); border-color: var(--accent); }
   .lsp-run button:disabled { opacity: 0.5; cursor: default; }
-  .lsp-status { color: var(--ink-faint); font-size: 0.85rem; }
+  .lsp-status { color: var(--ink-faint); font-size: 0.85rem; flex: 1; min-width: 0; }
+  /* Progress, not prose: one line, cut short, so a long phase moves nothing.
+     Everything else in the status is read, and shown whole. */
+  .lsp-status.progress { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lsp-status.err { color: var(--accent); }
   .lsp-output { margin-top: 0; white-space: pre-wrap; }
   .lsp-output .err { color: var(--accent); }
@@ -591,16 +594,21 @@ wado run hello.wado</code></pre>
       var statusEl = snippet.querySelector(".lsp-status");
       var outputEl = snippet.querySelector(".lsp-output");
       var loading = false;
+      // As the bundle's `setStatus` does: `kind` is "err", "progress" or "".
+      function setStatus(text, kind) {
+        statusEl.textContent = text;
+        statusEl.classList.toggle("err", kind === "err");
+        statusEl.classList.toggle("progress", kind === "progress");
+      }
       runButton.addEventListener("click", function () {
         if (loading) return;
         if (typeof WebAssembly.Suspending !== "function") {
-          statusEl.textContent = "Running needs a JSPI-capable browser — Chrome or Chromium 137+.";
-          statusEl.classList.add("err");
+          setStatus("Running needs a JSPI-capable browser — Chrome or Chromium 137+.", "err");
           return;
         }
         loading = true;
         runButton.disabled = true;
-        statusEl.textContent = "loading the compiler…";
+        setStatus("loading the compiler…", "progress");
         var css = document.createElement("link");
         css.rel = "stylesheet";
         css.href = "/playground/landing.css";
@@ -611,8 +619,7 @@ wado run hello.wado</code></pre>
           });
         }).catch(function (err) {
           console.error(err);
-          statusEl.textContent = "could not load the compiler";
-          statusEl.classList.add("err");
+          setStatus("could not load the compiler", "err");
           runButton.disabled = false;
           loading = false;
         });

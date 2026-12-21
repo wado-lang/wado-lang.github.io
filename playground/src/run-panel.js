@@ -15,9 +15,12 @@ export async function loadRunner(runtime) {
  * `setStatus` for the page's own messages.
  */
 export function wireRunPanel({ source, runInWorker, runButton, stopButton, statusEl, outputEl }) {
+  // `kind` is "err", "progress" (a line nobody reads word for word, which a
+  // page may cut short), or "" for a message to read.
   function setStatus(text, kind = "") {
     statusEl.textContent = text;
     statusEl.classList.toggle("err", kind === "err");
+    statusEl.classList.toggle("progress", kind === "progress");
   }
 
   // What the pane shows until the run prints: the last run's output, so a
@@ -37,10 +40,10 @@ export function wireRunPanel({ source, runInWorker, runButton, stopButton, statu
   }
 
   function onEvent(e) {
-    if (e.type === "stage") setStatus(`${e.stage}…`);
+    if (e.type === "stage") setStatus(`${e.stage}…`, "progress");
     // Fine-grained compiler phase (parse, monomorphize, codegen, …): refine the
     // "compiling…" status so a slow (mobile) compile visibly stays alive.
-    else if (e.type === "phase") setStatus(`compiling · ${e.name}`);
+    else if (e.type === "phase") setStatus(`compiling · ${e.name}`, "progress");
     else if (e.type === "output") appendOutput(e.text, e.stream === "stdout" ? "out" : "err");
   }
 
@@ -51,7 +54,7 @@ export function wireRunPanel({ source, runInWorker, runButton, stopButton, statu
     stale = true;
     runButton.disabled = true;
     stopButton.disabled = false;
-    setStatus("starting…");
+    setStatus("starting…", "progress");
     const t0 = performance.now();
     job = runInWorker({ source: source(), stdin: "", args: [], files: {}, onEvent });
     try {

@@ -221,6 +221,40 @@ try {
         () => true,
         () => false,
       );
+  const runRowHeight = (status, kind) =>
+    landing.evaluate(
+      ([text, kind]) => {
+        const el = document.querySelector(".lsp-snippet .lsp-status");
+        const [was, wasClass] = [el.textContent, el.className];
+        el.textContent = text;
+        el.className = `lsp-status ${kind}`;
+        const height = document.querySelector(".lsp-snippet .lsp-run").getBoundingClientRect().height;
+        el.textContent = was;
+        el.className = wasClass;
+        return height;
+      },
+      [status, kind],
+    );
+  const longText = `compiling · ${"monomorphize ".repeat(20)}`;
+  const [oneLine, longProgress, longResult, longError] = [
+    await runRowHeight("starting…", "progress"),
+    await runRowHeight(longText, "progress"),
+    await runRowHeight(longText, ""),
+    await runRowHeight(longText, "err"),
+  ];
+  check(
+    "landing status keeps progress to one line and shows the rest whole",
+    longProgress === oneLine && longResult > oneLine && longError > oneLine,
+    `one line=${oneLine} long progress=${longProgress} long result=${longResult} long error=${longError}`,
+  );
+  // Every status the page shows from here on, with whether it is progress.
+  await landing.evaluate(() => {
+    const el = document.querySelector(".lsp-snippet .lsp-status");
+    globalThis.__statuses = [];
+    new MutationObserver(() =>
+      globalThis.__statuses.push([el.textContent, el.classList.contains("progress")]),
+    ).observe(el, { childList: true, characterData: true, subtree: true, attributes: true });
+  });
   const bakedLayout = await layout();
   const bakedLooks = await looks();
   await landing.unroute("**/runtime/runner.js");
@@ -233,6 +267,13 @@ try {
     .catch(() => {});
   check("landing Run", (await landingOutput()) === "Hello, world!\n", JSON.stringify(await landingOutput()));
   const ranLayout = await layout();
+  const statuses = await landing.evaluate(() => globalThis.__statuses);
+  const misclassed = statuses.filter(([text, progress]) => /…$|^compiling · /.test(text) !== progress);
+  check(
+    "landing marks progress, and only progress, as such",
+    statuses.some(([text]) => text.startsWith("done in")) && misclassed.length === 0,
+    JSON.stringify(misclassed.length ? misclassed : statuses.map(([t]) => t)),
+  );
   const live = await wentLive(landing);
   const liveLayout = await layout();
   check(

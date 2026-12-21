@@ -13,6 +13,10 @@ them all.
   suggests `sed`, `awk`, or `python3` for edits.
 - Fix a bug in the Wado compiler or its standard library in `wado-lang/wado`.
   Never work around it here.
+- Never cut text short with an ellipsis: what a reader is meant to read is
+  shown whole. A line that only signals progress, which nobody reads word for
+  word, is the exception: it is kept to one line, so its changes never move
+  the page.
 
 ## Tools
 
