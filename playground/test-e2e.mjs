@@ -206,12 +206,21 @@ try {
           const parent = walker.currentNode.parentElement;
           const s = getComputedStyle(parent);
           const hint = parent.closest(".lsp-inlay, [class*=dyn-rule]") ? " hint" : "";
-          const face = `${s.color}${Number(s.fontWeight) >= 600 ? " bold" : ""}${s.fontStyle === "italic" ? " italic" : ""}${hint}`;
+          const face = `${s.fontSize} ${s.color}${Number(s.fontWeight) >= 600 ? " bold" : ""}${s.fontStyle === "italic" ? " italic" : ""}${hint}`;
           for (const ch of walker.currentNode.data) if (ch.trim()) drawn.push(`${ch} ${face}`);
         }
       }
       return drawn;
     });
+  // Whether the editor took the baked code's place: a check on the live editor
+  // that ran without it would judge the baked code against itself.
+  const wentLive = (page) =>
+    page
+      .waitForFunction(() => !document.querySelector(".lsp-snippet .lsp-code"), null, { timeout: 180000 })
+      .then(
+        () => true,
+        () => false,
+      );
   const bakedLayout = await layout();
   const bakedLooks = await looks();
   await landing.unroute("**/runtime/runner.js");
@@ -224,20 +233,18 @@ try {
     .catch(() => {});
   check("landing Run", (await landingOutput()) === "Hello, world!\n", JSON.stringify(await landingOutput()));
   const ranLayout = await layout();
-  await landing
-    .waitForFunction(() => !document.querySelector(".lsp-snippet .lsp-code"), null, { timeout: 60000 })
-    .catch(() => {});
+  const live = await wentLive(landing);
   const liveLayout = await layout();
   check(
     "landing Run moves nothing on the page",
-    ranLayout === bakedLayout && liveLayout === bakedLayout,
-    `baked=${bakedLayout} ran=${ranLayout} live=${liveLayout}`,
+    live && ranLayout === bakedLayout && liveLayout === bakedLayout,
+    `live=${live} baked=${bakedLayout} ran=${ranLayout} live=${liveLayout}`,
   );
   const liveLooks = await looks();
   const differs = liveLooks.findIndex((d, i) => d !== bakedLooks[i]);
   check(
     "landing editor draws the code as it was baked",
-    liveLooks.length === bakedLooks.length && differs < 0,
+    live && liveLooks.length === bakedLooks.length && differs < 0,
     `${bakedLooks.length} vs ${liveLooks.length} characters; first difference: ${bakedLooks[differs]} → ${liveLooks[differs]}`,
   );
   // Without the language server the editor still colours the code by its own
@@ -247,9 +254,7 @@ try {
   await serverless.route("**/runtime/lsp-worker.js", (route) => route.abort());
   await serverless.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
   await serverless.click(".lsp-snippet .run-btn");
-  await serverless
-    .waitForFunction(() => !document.querySelector(".lsp-snippet .lsp-code"), null, { timeout: 180000 })
-    .catch(() => {});
+  const serverlessLive = await wentLive(serverless);
   const plain = (drawn) => drawn.filter((d) => !d.endsWith(" hint")).map((d) => d.replace(" bold", ""));
   const bakedPlain = plain(bakedLooks);
   const serverlessLooks = plain(await looks(serverless));
@@ -257,8 +262,8 @@ try {
   await serverless.close();
   check(
     "landing editor keeps the baked colours without the language server",
-    serverlessLooks.length === bakedPlain.length && unlike.length === 0,
-    `${bakedPlain.length} vs ${serverlessLooks.length} characters; ${unlike.length} differ: ${unlike.slice(0, 5).join(", ")}`,
+    serverlessLive && serverlessLooks.length === bakedPlain.length && unlike.length === 0,
+    `live=${serverlessLive}; ${bakedPlain.length} vs ${serverlessLooks.length} characters; ${unlike.length} differ: ${unlike.slice(0, 5).join(", ")}`,
   );
   await landing.click(".lsp-editor .view-lines");
   await landing.keyboard.press("Control+End");

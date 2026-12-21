@@ -27,11 +27,19 @@ const editor = {
   getModel: () => ({ getValue: () => "", onDidChangeContent: () => {}, uri: "file:///playground.wado" }),
 };
 
-/** A server that answers `method` with an error and everything else with `null`. */
-const failing = (method) => ({
+/**
+ * A server that fails `method` and answers everything else with `null`: with
+ * an error reply, or, when `exited`, by throwing as `WadoLsp.request` does once
+ * its worker is gone.
+ */
+const failing = (method, exited) => ({
   onNotification: () => {},
   didOpen: () => {},
-  request: (m) => (m === method ? Promise.reject(new Error("-32603: internal error")) : Promise.resolve(null)),
+  request: (m) => {
+    if (m !== method) return Promise.resolve(null);
+    if (exited) throw new Error("wado-lsp worker has exited");
+    return Promise.reject(new Error("-32603: internal error"));
+  },
 });
 
 const range = {
@@ -41,13 +49,17 @@ const range = {
 const legend = { tokenTypes: [], tokenModifiers: [] };
 
 let failed = 0;
-for (const method of ["textDocument/inlayHint", "textDocument/semanticTokens/full"]) {
+const cases = ["textDocument/inlayHint", "textDocument/semanticTokens/full"].flatMap((method) => [
+  [method, false],
+  [method, true],
+]);
+for (const [method, exited] of cases) {
   const monaco = fakeMonaco();
-  const served = bindWadoLsp(monaco, editor, { lsp: failing(method), legend });
+  const served = bindWadoLsp(monaco, editor, { lsp: failing(method, exited), legend });
   await monaco.providers.tokens.provideDocumentSemanticTokens().catch(() => {});
   await monaco.providers.hints.provideInlayHints(null, range).catch(() => {});
   const settled = await Promise.race([served.then(() => true), new Promise((r) => setTimeout(r, 100, false))]);
-  console.log(`${settled ? "✅" : "❌"} served settles when ${method} fails`);
+  console.log(`${settled ? "✅" : "❌"} served settles when ${method} ${exited ? "throws" : "fails"}`);
   if (!settled) failed++;
 }
 process.exit(failed ? 1 : 0);

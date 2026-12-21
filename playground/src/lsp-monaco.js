@@ -31,12 +31,13 @@ export async function attachWadoLsp(monaco, editor, runtimeBase) {
 
 /**
  * The first answer to one kind of request: `settled` resolves once the first
- * request `track` is handed has answered or failed.
+ * request `track` starts has answered or failed, a request that throws as it
+ * starts included.
  */
 function firstAnswer() {
   let done = null;
   const settled = new Promise((resolve) => (done = resolve));
-  return { settled, track: (request) => request.finally(done) };
+  return { settled, track: (start) => new Promise((resolve) => resolve(start())).finally(done) };
 }
 
 /**
@@ -124,7 +125,7 @@ export function bindWadoLsp(monaco, editor, { lsp, legend }) {
     monaco.languages.registerDocumentSemanticTokensProvider(LANG, {
       getLegend: () => legend,
       provideDocumentSemanticTokens: async () => {
-        const tokens = await firstTokens.track(
+        const tokens = await firstTokens.track(() =>
           lsp.request("textDocument/semanticTokens/full", { textDocument: { uri: DOCUMENT_URI } }),
         );
         return { data: new Uint32Array(tokens?.data ?? []), resultId: null };
@@ -135,7 +136,7 @@ export function bindWadoLsp(monaco, editor, { lsp, legend }) {
 
   monaco.languages.registerInlayHintsProvider(LANG, {
     provideInlayHints: async (_m, range) => {
-      const hints = await firstHints.track(
+      const hints = await firstHints.track(() =>
         lsp.request("textDocument/inlayHint", {
           textDocument: { uri: DOCUMENT_URI },
           range: {

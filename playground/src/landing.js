@@ -70,15 +70,19 @@ function themeFromPage(code, legendTypes) {
   };
 }
 
-/** Editor options that lay the code out as the baked `pre` does. */
+/**
+ * Editor options that lay the code out as the baked code is: the text as
+ * `code` draws it, the space around it as `pre` frames it.
+ */
 function geometryFromPage(pre, code) {
-  const s = getComputedStyle(pre);
+  const text = getComputedStyle(code);
+  const frame = getComputedStyle(pre);
   return {
-    fontFamily: s.fontFamily,
-    fontSize: parseFloat(s.fontSize),
-    lineHeight: parseFloat(s.lineHeight),
-    padding: { top: parseFloat(s.paddingTop), bottom: parseFloat(s.paddingBottom) },
-    lineDecorationsWidth: parseFloat(s.paddingLeft),
+    fontFamily: text.fontFamily,
+    fontSize: parseFloat(text.fontSize),
+    lineHeight: parseFloat(text.lineHeight),
+    padding: { top: parseFloat(frame.paddingTop), bottom: parseFloat(frame.paddingBottom) },
+    lineDecorationsWidth: parseFloat(frame.paddingLeft),
     inlayHints: { fontSize: parseFloat(probe(code, "lsp-inlay").fontSize), padding: true },
   };
 }
