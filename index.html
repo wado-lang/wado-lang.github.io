@@ -185,6 +185,47 @@
   .tok-kw  { color: #7a1c1c; }
   .tok-str { color: #2f5a2f; }
   .tok-fn  { color: #1a1a1a; font-weight: 600; }
+  /* A snippet as wado lsp sees it: semantic tokens, inlay hints, hover tips. */
+  .lsp-snippet { position: relative; }
+  .st-comment { color: #6b665b; font-style: italic; }
+  .st-keyword { color: #7a1c1c; }
+  .st-string { color: #2f5a2f; }
+  .st-number { color: #8a4b08; }
+  .st-function, .st-method { color: #1a1a1a; font-weight: 600; }
+  .st-type, .st-interface, .st-struct, .st-enum, .st-class,
+  .st-typeParameter { color: #1f4e79; }
+  .st-namespace { color: #5b3a7a; }
+  .lsp-hover { cursor: help; border-radius: 2px; }
+  .lsp-hover:hover, .lsp-hover:focus { background: #ece5d6; outline: none; }
+  .lsp-inlay {
+    font-size: 0.85em;
+    color: #8a857a;
+    background: #ece7dc;
+    border-radius: 3px;
+    padding: 0 0.25em;
+    margin: 0 0.1em;
+    user-select: none;
+  }
+  .lsp-pad-left { margin-left: 0.35em; }
+  .lsp-pad-right { margin-right: 0.35em; }
+  .lsp-tip {
+    position: absolute;
+    z-index: 10;
+    max-width: 34rem;
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    padding: 0.1rem 0.75rem;
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  .lsp-tip pre { margin: 0.4rem 0; padding: 0; border-left: 0; background: transparent; }
+  /* A tip's code is highlighted by Sheaf's Markdown, in gale-highlight-wado's classes. */
+  .lsp-tip .keyword { color: #7a1c1c; }
+  .lsp-tip .type { color: #1f4e79; }
+  .lsp-tip .string { color: #2f5a2f; }
+  .lsp-tip .comment { color: #6b665b; font-style: italic; }
 
   table {
     width: 100%;
@@ -325,15 +366,7 @@
 
 <h2>A First Look</h2>
 
-<pre><code><span class="tok-com">#!/usr/bin/env wado run</span>
-<span class="tok-com">// Hello World in Wado</span>
-
-<span class="tok-kw">use</span> { println, Stdout } <span class="tok-kw">from</span> <span class="tok-str">"core:cli"</span>;
-
-<span class="tok-kw">export fn</span> <span class="tok-fn">run</span>() <span class="tok-kw">with</span> Stdout {
-    <span class="tok-fn">println</span>(<span class="tok-str">"Hello, world!"</span>);
-}
-</code></pre>
+<!-- lsp-snippet: landing/hello.wado -->
 
 <p>
   A few lines, but a lot is on display: a <strong>shebang</strong> for one-file
@@ -482,6 +515,33 @@ wado run hello.wado</code></pre>
 </main>
 
 <script>
+  // A baked snippet's hover tip: shown under the name the pointer or focus is on.
+  (function () {
+    var shown = null;
+    function hide() {
+      if (shown) { shown.hidden = true; shown.parentNode.hidden = true; shown = null; }
+    }
+    function show(name) {
+      var tip = document.getElementById(name.dataset.tip);
+      if (!tip) return;
+      hide();
+      var box = name.closest(".lsp-snippet");
+      var at = name.getBoundingClientRect();
+      var origin = box.getBoundingClientRect();
+      tip.parentNode.hidden = false;
+      tip.hidden = false;
+      tip.style.left = (at.left - origin.left) + "px";
+      tip.style.top = (at.bottom - origin.top + 4) + "px";
+      shown = tip;
+    }
+    document.querySelectorAll(".lsp-hover").forEach(function (name) {
+      name.addEventListener("mouseenter", function () { show(name); });
+      name.addEventListener("focus", function () { show(name); });
+      name.addEventListener("mouseleave", hide);
+      name.addEventListener("blur", hide);
+    });
+  })();
+
   (function () {
     function copyText(text) {
       if (navigator.clipboard && navigator.clipboard.writeText) {

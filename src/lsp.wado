@@ -1,0 +1,276 @@
+//! The messages Sheaf exchanges with `wado lsp` to bake a snippet (pure; no
+//! I/O). A session is written whole before the server reads it, so each request
+//! is one the server answers without seeing an earlier response.
+
+use json from "core:json";
+use { Serialize, Deserialize } from "core:serde";
+
+#[wire(name_policy = "camelCase")]
+pub struct Position {
+    pub line: i32,
+    pub character: i32,
+}
+
+pub struct Range {
+    pub start: Position,
+    pub end: Position,
+}
+
+#[wire(name_policy = "camelCase")]
+pub struct InlayHint {
+    pub position: Position,
+    pub label: String,
+    pub kind: i32,
+    pub padding_left: bool = false,
+    pub padding_right: bool = false,
+}
+
+pub struct MarkupContent {
+    pub kind: String,
+    pub value: String,
+}
+
+pub struct Hover {
+    pub contents: MarkupContent,
+}
+
+pub struct Diagnostic {
+    pub range: Range,
+    pub severity: i32 = 1,
+    pub message: String,
+}
+
+/// What the first session learns about a snippet: the server's token legend,
+/// its semantic tokens and inlay hints, and the diagnostics it published.
+pub struct Analysis {
+    pub legend: List<String>,
+    pub tokens: List<i32>,
+    pub hints: List<InlayHint>,
+    pub diagnostics: List<Diagnostic>,
+}
+
+global INITIALIZE_ID: i32 = 1;
+global TOKENS_ID: i32 = 2;
+global HINTS_ID: i32 = 3;
+global SHUTDOWN_ID: i32 = 4;
+global FIRST_HOVER_ID: i32 = 100;
+
+struct Request<P> {
+    jsonrpc: String = "2.0",
+    id: i32,
+    method: String,
+    params: P,
+}
+
+struct Notification<P> {
+    jsonrpc: String = "2.0",
+    method: String,
+    params: P,
+}
+
+struct NoParams {
+}
+
+#[wire(name_policy = "camelCase")]
+struct InitializeParams {
+    process_id: Option<i32> = null,
+    root_uri: Option<String> = null,
+    capabilities: NoParams,
+}
+
+#[wire(name_policy = "camelCase")]
+struct TextDocumentItem {
+    uri: String,
+    language_id: String,
+    version: i32,
+    text: String,
+}
+
+#[wire(name_policy = "camelCase")]
+struct DidOpenParams {
+    text_document: TextDocumentItem,
+}
+
+struct TextDocumentIdentifier {
+    uri: String,
+}
+
+#[wire(name_policy = "camelCase")]
+struct DocumentParams {
+    text_document: TextDocumentIdentifier,
+}
+
+#[wire(name_policy = "camelCase")]
+struct RangeParams {
+    text_document: TextDocumentIdentifier,
+    range: Range,
+}
+
+#[wire(name_policy = "camelCase")]
+struct PositionParams {
+    text_document: TextDocumentIdentifier,
+    position: Position,
+}
+
+fn frame<T: Serialize>(message: &T) -> String {
+    let body = json::to_string(message).unwrap();
+    return `Content-Length: ${body.len()}\r\n\r\n${body}`;
+}
+
+fn request<P: Serialize>(id: i32, method: String, params: P) -> String {
+    return frame(&Request { id, method, params });
+}
+
+fn notify<P: Serialize>(method: String, params: P) -> String {
+    return frame(&Notification { method, params });
+}
+
+/// Open `source` as `uri`, run `queries`, and end the session.
+fn session(uri: &String, source: &String, queries: String) -> String {
+    let mut out = request(INITIALIZE_ID, "initialize", InitializeParams { capabilities: NoParams {} });
+    out.push_str(notify("initialized", NoParams {}));
+    let item = TextDocumentItem { uri: *uri, language_id: "wado", version: 1, text: *source };
+    out.push_str(notify("textDocument/didOpen", DidOpenParams { text_document: item }));
+    out.push_str(queries);
+    out.push_str(request(SHUTDOWN_ID, "shutdown", NoParams {}));
+    out.push_str(notify("exit", NoParams {}));
+    return out;
+}
+
+fn document(uri: &String) -> TextDocumentIdentifier {
+    return TextDocumentIdentifier { uri: *uri };
+}
+
+/// The first session: semantic tokens and inlay hints for the whole snippet.
+pub fn analysis_session(uri: &String, source: &String) -> String {
+    let mut queries = request(TOKENS_ID, "textDocument/semanticTokens/full", DocumentParams { text_document: document(
+        uri,
+    ) });
+    let whole = Range {
+        start: Position { line: 0, character: 0 },
+        end: Position { line: i32::MAX, character: 0 },
+    };
+    queries.push_str(request(HINTS_ID, "textDocument/inlayHint", RangeParams {
+        text_document: document(uri),
+        range: whole,
+    }));
+    return session(uri, source, queries);
+}
+
+/// The second session: a hover at each of `positions`, answered in order.
+pub fn hover_session(uri: &String, source: &String, positions: &List<Position>) -> String {
+    let mut queries = "";
+    for let [i, p] of positions.into_iter().enumerate() {
+        queries.push_str(request(FIRST_HOVER_ID + i, "textDocument/hover", PositionParams {
+            text_document: document(uri),
+            position: *p,
+        }));
+    }
+    return session(uri, source, queries);
+}
+
+/// The JSON body of each message in a server's output, in order.
+pub fn message_bodies(output: &String) -> Result<List<String>, String> {
+    let mut bodies: List<String> = [];
+    let mut at = 0;
+    while at < output.len() {
+        let rest = output.substr_bytes(at, output.len());
+        let Some(header_end) = rest.find("\r\n\r\n") else {
+            return Result::Err(`wado lsp: a message without a body at byte ${at}`);
+        };
+        let header = rest.substr_bytes(0, header_end);
+        let Some([_, length]) = header.split_once("Content-Length: ") else {
+            return Result::Err(`wado lsp: a header without Content-Length: ${header}`);
+        };
+        let Ok(n) = i32::from_str(length.to_string().trim()) else {
+            return Result::Err(`wado lsp: a malformed Content-Length: ${header}`);
+        };
+        let start = at + header_end + 4;
+        assert start + n <= output.len(), "a message runs past the server's output";
+        bodies.push(output.substr_bytes(start, start + n));
+        at = start + n;
+    }
+    return Result::Ok(bodies);
+}
+
+struct Envelope {
+    id: Option<i32> = null,
+    method: Option<String> = null,
+}
+
+struct Response<R> {
+    result: R,
+}
+
+struct Notified<P> {
+    params: P,
+}
+
+#[wire(name_policy = "camelCase")]
+struct Legend {
+    token_types: List<String>,
+}
+
+#[wire(name_policy = "camelCase")]
+struct SemanticTokensProvider {
+    legend: Legend,
+}
+
+#[wire(name_policy = "camelCase")]
+struct ServerCapabilities {
+    semantic_tokens_provider: SemanticTokensProvider,
+}
+
+struct InitializeResult {
+    capabilities: ServerCapabilities,
+}
+
+struct SemanticTokens {
+    data: List<i32>,
+}
+
+struct PublishDiagnostics {
+    diagnostics: List<Diagnostic>,
+}
+
+fn decode<T: Deserialize>(body: &String) -> Result<T, String> {
+    return json::from_string::<T>(body).map_err(|e| `wado lsp: ${e} in ${body}`);
+}
+
+/// Read the first session's output.
+pub fn read_analysis(output: &String) -> Result<Analysis, String> {
+    let mut analysis = Analysis { legend: [], tokens: [], hints: [], diagnostics: [] };
+    for let body of message_bodies(output)? {
+        let envelope = decode::<Envelope>(&body)?;
+        if envelope.method == Some("textDocument/publishDiagnostics") {
+            analysis.diagnostics.extend(&decode::<Notified<PublishDiagnostics>>(&body)?.params.diagnostics);
+            continue;
+        }
+        match envelope.id {
+            Some(== INITIALIZE_ID) => analysis.legend = decode::<Response<InitializeResult>>(&body)?.result.capabilities.semantic_tokens_provider.legend.token_types,
+            Some(== TOKENS_ID) => analysis.tokens = decode::<Response<SemanticTokens>>(&body)?.result.data,
+            Some(== HINTS_ID) => analysis.hints = decode::<Response<List<InlayHint>>>(&body)?.result,
+            _ => {
+            },
+        }
+    }
+    return Result::Ok(analysis);
+}
+
+/// Read the second session's output: the hover at each position it asked
+/// about, `null` where the server had none.
+pub fn read_hovers(output: &String, count: i32) -> Result<List<Option<Hover>>, String> {
+    let mut hovers: List<Option<Hover>> = [];
+    for let _ of 0..<count {
+        hovers.push(null);
+    }
+    for let body of message_bodies(output)? {
+        let Some(id) = decode::<Envelope>(&body)?.id else {
+            continue;
+        };
+        if FIRST_HOVER_ID <= id < FIRST_HOVER_ID + count {
+            hovers[id - FIRST_HOVER_ID] = decode::<Response<Option<Hover>>>(&body)?.result;
+        }
+    }
+    return Result::Ok(hovers);
+}
