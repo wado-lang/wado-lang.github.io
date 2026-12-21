@@ -126,9 +126,10 @@ site root, so the raw `index.html` served locally shows no snippet.
 `src/lsp.wado` writes each `wado lsp` session whole and reads its output back.
 One session asks for the tokens and the hints, and a second for a hover on
 every name. The `wado` on `PATH` answers, the one `mise.lock` pins, which
-`blog-build` grants the child sandbox with `--process-read`. An error
-it reports in a snippet fails the build. `src/snippet.wado` renders the
-answers, and the page's script positions a tip under the name it describes.
+`blog-build` grants the child sandbox with `--process-read`. An error it
+reports in a snippet fails the build, as does a request it fails or leaves
+unanswered. `src/snippet.wado` renders the answers, and the page's script
+positions a tip under the name it describes.
 
 ### Link check
 

@@ -5,7 +5,7 @@ use { build, Post } from "./post.wado";
 use { build_doc, Doc } from "./doc.wado";
 use { build_site, build_docs, build_llms, SiteFile } from "./site.wado";
 use { check_links } from "./linkcheck.wado";
-use { availability, Availability, Command, Process } from "core:process";
+use { Command, Process, ProcessError } from "core:process";
 use lsp from "./lsp.wado";
 use { decode_tokens, hover_positions, render_snippet } from "./snippet.wado";
 
@@ -23,6 +23,13 @@ type BuildError = String;
 /// `FsError` already names the path it failed on, so `?` adds no context.
 impl From<fs::FsError> for BuildError {
     fn from(value: fs::FsError) -> BuildError {
+        return `${value}`;
+    }
+}
+
+/// `ProcessError` already names the program, so `?` adds no context.
+impl From<ProcessError> for BuildError {
+    fn from(value: ProcessError) -> BuildError {
         return `${value}`;
     }
 }
@@ -132,16 +139,12 @@ fn bake_snippet(path: String) -> Result<String, BuildError> with (Preopens, Proc
 /// Run one session of `wado lsp`, the `wado` on `PATH`, and return what it
 /// wrote.
 fn ask_lsp(session: String) -> Result<String, BuildError> with Process {
-    let can_spawn = availability();
-    if can_spawn != Availability::Available {
-        return Result::Err(`wado lsp: this host cannot run it (${can_spawn:?})`);
-    }
-    let mut child = Command::new("wado").arg("lsp").stdin_piped().stdout_piped().spawn().map_err(|e| `${e}`)?;
+    let mut child = Command::new("wado").arg("lsp").stdin_piped().stdout_piped().spawn()?;
     let stdin = child.stdin.take().unwrap();
     stdin.write_all(session.bytes().collect());
     builtin::drop(stdin);
     let output = child.stdout.take().unwrap().read_to_end_bytes();
-    let status = child.wait().map_err(|e| `${e}`)?;
+    let status = child.wait()?;
     if !status matches { Exited(0) } {
         return Result::Err(`wado lsp: ended with ${status:?}`);
     }
