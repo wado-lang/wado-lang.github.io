@@ -217,13 +217,12 @@ try {
     });
   // Whether the editor took the baked code's place: a check on the live editor
   // that ran without it would judge the baked code against itself.
-  const wentLive = (page) =>
-    page
-      .waitForFunction(() => !document.querySelector(".lsp-snippet .lsp-code"), null, { timeout: 180000 })
-      .then(
-        () => true,
-        () => false,
-      );
+  const reached = (page, state) =>
+    page.waitForFunction(state, null, { timeout: 180000 }).then(
+      () => true,
+      () => false,
+    );
+  const wentLive = (page) => reached(page, () => !document.querySelector(".lsp-snippet .lsp-code"));
   const runRowHeight = (status, kind) =>
     landing.evaluate(
       ([text, kind]) => {
@@ -310,17 +309,15 @@ try {
     });
     await phone.click(".lsp-snippet .run-btn");
     const phoneLive = await wentLive(phone);
-    await phone
-      .waitForFunction(() => document.querySelector(".lsp-snippet .lsp-status").textContent.startsWith("done in"), null, {
-        timeout: 180000,
-      })
-      .catch(() => {});
+    const phoneRan = await reached(phone, () =>
+      document.querySelector(".lsp-snippet .lsp-status").textContent.startsWith("done in"),
+    );
     const phoneLiveLayout = await layout(phone);
     await phone.close();
     check(
       `landing Run moves nothing on ${where}, where the code scrolls sideways`,
-      phoneLive && statusOneLine && phoneLiveLayout === phoneBaked,
-      `live=${phoneLive} status on one line=${statusOneLine} baked=${phoneBaked} live=${phoneLiveLayout}`,
+      phoneLive && phoneRan && statusOneLine && phoneLiveLayout === phoneBaked,
+      `live=${phoneLive} ran=${phoneRan} status on one line=${statusOneLine} baked=${phoneBaked} live=${phoneLiveLayout}`,
     );
   }
   await scrolling.close();
