@@ -1,0 +1,28 @@
+use { println, Stdout } from "core:cli";
+
+interface Clock {
+    fn now() -> i64;
+}
+
+fn stamp(event: String) -> String with Clock {
+    return `[${Clock::now()}] ${event}`;
+}
+
+struct FakeClock {
+    time: i64,
+}
+
+impl Clock for FakeClock {
+    fn now(&mut self) -> i64 {
+        self.time += 1;
+        resume self.time;
+    }
+}
+
+export fn run() with Stdout {
+    let mut clock = FakeClock { time: 100 };
+    with Clock => &mut clock do {
+        println(stamp("open"));
+        println(stamp("close"));
+    };
+}

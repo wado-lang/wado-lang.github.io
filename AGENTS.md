@@ -143,9 +143,12 @@ spacing from the page's CSS for the baked code, so the swap moves and recolours
 nothing; that CSS is set in Monaco's terms, whole pixels included. Until then
 the page fetches nothing of the toolchain, and a failed load of the runner
 leaves the snippet baked. The playground's e2e test drives it and holds the two
-views to one look. A page holds one snippet: the Monaco adapter
-(`playground/src/lsp-monaco.js`) serves one document, so a second live editor
-would need it to answer by model first.
+views to one look. The live snippets share one language server, which holds a
+document for each.
+
+The page keeps room for a snippet's output from the start: `--lines` in its CSS
+is the number of lines the snippet prints, by the snippet's id. The e2e test
+lists every snippet with its output, so a new one is added there too.
 
 ### Link check
 

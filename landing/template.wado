@@ -1,0 +1,28 @@
+use { println, Stdout } from "core:cli";
+
+struct Sql {
+    text: String,
+    params: List<String>,
+}
+
+fn sql<T: ReflectTemplate<Holes = [..V]>, ..V: Inspect>(t: T) -> Sql {
+    let mut text = "";
+    let mut params: List<String> = [];
+    for let hole of ReflectTemplate::<T>::members() {
+        text.push_str(hole.lit(&t));
+        text.push_str("?");
+        params.push(`${hole.get(&t):?}`);
+    }
+    text.push_str(ReflectTemplate::<T>::tail(&t));
+    return Sql { text, params };
+}
+
+export fn run() with Stdout {
+    let id = 42;
+    let name = "' OR 1=1 --";
+    let query = sql`WHERE id = ${id} AND name = ${name}`;
+    println(query.text);
+    for let param of query.params {
+        println(param);
+    }
+}

@@ -12,6 +12,29 @@ import { loadRunner, wireRunPanel } from "./run-panel.js";
 const RUNTIME = new URL("./runtime/", import.meta.url);
 const THEME = "wado-landing";
 
+// Brackets take their token's colour, as in the baked code, not a pair's.
+monaco.languages.setLanguageConfiguration("wado", { ...wadoLanguageConfiguration, colorizedBracketPairs: [] });
+
+let starting = null; // the promise of the server, or null to start one
+let started = null; // that server, once it is up
+
+/**
+ * The language server every live snippet shares, or null if it fails to start.
+ * A server that failed to start or has crashed is replaced for the next snippet
+ * to go live.
+ */
+function sharedServer() {
+  if (started?.lsp.exited) starting = started = null;
+  starting ??= startWadoLsp(RUNTIME).then(
+    (server) => (started = server),
+    (err) => {
+      console.error(err);
+      return (starting = null);
+    },
+  );
+  return starting;
+}
+
 /** The source a baked snippet shows: its code without the inlay hints. */
 function bakedSource(code) {
   const copy = code.cloneNode(true);
@@ -122,16 +145,11 @@ export async function goLive(snippet, { runButton, stopButton, statusEl, outputE
   // The program runs on the baked code while the server starts: the baked code
   // already shows what the server would, so it stays until the server can.
   const firstRun = run();
-  const server = await startWadoLsp(RUNTIME).catch((err) => {
-    console.error(err);
-    return null;
-  });
+  const server = await sharedServer();
 
   // The editor is drawn hidden over the baked code, and takes its place only
   // once it shows the server's tokens and hints, as the baked code does.
   monaco.editor.defineTheme(THEME, themeFromPage(code, server?.legend?.tokenTypes ?? []));
-  // Brackets take their token's colour, as in the baked code, not a pair's.
-  monaco.languages.setLanguageConfiguration("wado", { ...wadoLanguageConfiguration, colorizedBracketPairs: [] });
   const host = document.createElement("div");
   host.className = "lsp-editor";
   const overlay = { position: "absolute", visibility: "hidden", margin: "0" };
@@ -171,5 +189,11 @@ export async function goLive(snippet, { runButton, stopButton, statusEl, outputE
   pre.replaceWith(host);
   for (const tip of snippet.querySelectorAll(".lsp-tip")) tip.remove();
   source = () => editor.getValue();
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, run);
+  // An action, since `addCommand` binds the key for every editor on the page.
+  editor.addAction({
+    id: "wado-run",
+    label: "Run",
+    keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
+    run,
+  });
 }
