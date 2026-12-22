@@ -1,6 +1,6 @@
-// Google Analytics 4 with Consent Mode v2. Consent defaults to denied; a
-// one-time banner flips analytics_storage to granted only if the visitor
-// accepts (remembered in localStorage). Advertising signals stay denied.
+// Google Analytics 4, loaded only once the visitor accepts it in a one-time
+// banner (remembered in localStorage). Until then the page has no `gtag` and
+// sends Google nothing. Advertising signals stay denied after it too.
 
 const GA_ID = "G-NVQNT18PGN";
 const STORAGE_KEY = "wado-analytics-consent";
@@ -9,12 +9,6 @@ const doNotTrack = navigator.doNotTrack === "1" || window.doNotTrack === "1";
 if (!doNotTrack) init();
 
 function init() {
-  window.dataLayer = window.dataLayer || [];
-  const gtag = function () {
-    window.dataLayer.push(arguments);
-  };
-  window.gtag = gtag;
-
   let stored = null;
   try {
     stored = localStorage.getItem(STORAGE_KEY);
@@ -22,12 +16,23 @@ function init() {
     // localStorage unavailable (e.g. private mode) — treat as undecided.
   }
 
+  // "granted" answered an earlier banner, which asked for less: ask again.
+  if (stored === "accepted") load();
+  else if (stored !== "denied") showBanner();
+}
+
+function load() {
+  window.dataLayer = window.dataLayer || [];
+  const gtag = function () {
+    window.dataLayer.push(arguments);
+  };
+  window.gtag = gtag;
+
   gtag("consent", "default", {
     ad_storage: "denied",
     ad_user_data: "denied",
     ad_personalization: "denied",
-    analytics_storage: stored === "granted" ? "granted" : "denied",
-    wait_for_update: 500,
+    analytics_storage: "granted",
   });
 
   const tag = document.createElement("script");
@@ -37,8 +42,6 @@ function init() {
 
   gtag("js", new Date());
   gtag("config", GA_ID);
-
-  if (stored !== "granted" && stored !== "denied") showBanner(gtag);
 }
 
 function persist(value) {
@@ -49,7 +52,7 @@ function persist(value) {
   }
 }
 
-function showBanner(gtag) {
+function showBanner() {
   const style = document.createElement("style");
   style.textContent = `
     #wado-consent {
@@ -81,8 +84,8 @@ function showBanner(gtag) {
   banner.setAttribute("role", "dialog");
   banner.setAttribute("aria-label", "Analytics consent");
   banner.innerHTML = `
-    <p>We use Google Analytics to understand traffic. Cookies are only set if you
-    accept. See our <a href="/privacy.html">privacy note</a>.</p>
+    <p>We'd like to use Google Analytics to see how the site is used. It loads
+    only if you accept. See our <a href="/privacy.html">privacy note</a>.</p>
     <div class="wc-actions">
       <button type="button" class="wc-decline">Decline</button>
       <button type="button" class="wc-accept">Accept</button>
@@ -91,8 +94,8 @@ function showBanner(gtag) {
   document.body.append(banner);
 
   banner.querySelector(".wc-accept").addEventListener("click", () => {
-    gtag("consent", "update", { analytics_storage: "granted" });
-    persist("granted");
+    persist("accepted");
+    load();
     banner.remove();
   });
   banner.querySelector(".wc-decline").addEventListener("click", () => {
