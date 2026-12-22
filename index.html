@@ -258,7 +258,16 @@
      Everything else in the status is read, and shown whole. */
   .lsp-status.progress { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lsp-status.err { color: var(--accent); }
-  .lsp-output { margin-top: 0; white-space: pre-wrap; }
+  /* `--lines` is how many lines the snippet prints, kept free from the start so
+     its output moves nothing. The line is whole pixels, so the two agree. */
+  .lsp-output {
+    margin-top: 0;
+    white-space: pre-wrap;
+    line-height: 24px;
+    min-height: calc(var(--lines, 1) * 24px + 2rem);
+  }
+  #landing-effects { --lines: 2; }
+  #landing-serde, #landing-match, #landing-template { --lines: 3; }
   .lsp-output .err { color: var(--accent); }
   .lsp-output .dim { color: var(--ink-faint); }
 
@@ -432,6 +441,75 @@
 
 <hr class="rule" />
 
+<h2>What Sets It Apart</h2>
+
+<p>Every snippet below runs in this page, and you can edit it after its first run.</p>
+
+<h3>One struct reads a command line, JSON and a URL</h3>
+
+<p>
+  Serialization is in the standard library, and other modules build on it. The
+  argument parser, the JSON reader and the HTTP router all fill the same plain
+  struct. The struct needs no annotation, and a field with a default may be left
+  out of all three.
+</p>
+
+<!-- lsp-snippet: landing/serde.wado -->
+
+<h3>Reflection instead of macros</h3>
+
+<p>
+  Wado has no derive macro. A trait covers every struct with one ordinary
+  <code>impl</code> that walks the fields, each in its own type, at compile
+  time. The standard library's own <code>Serialize</code> is
+  <a href="https://github.com/wado-lang/wado/blob/main/wado-compiler/lib/core/serde.wado">written this way</a>.
+</p>
+
+<!-- lsp-snippet: landing/reflect.wado -->
+
+<h3>Effects you can replace</h3>
+
+<p>
+  <code>with Clock</code> says that a function reads the clock, and the compiler
+  holds every caller to it. A handler answers in the clock's place, so a test
+  needs no mocking framework.
+</p>
+
+<!-- lsp-snippet: landing/effects.wado -->
+
+<h3>A bare name in a pattern always binds</h3>
+
+<p>
+  <code>_::Red</code> is a case, and <code>other</code> is a new variable. You can
+  tell which from the pattern alone, and a misspelled <code>_::Rde</code> is an
+  error, not a variable that matches everything.
+</p>
+
+<!-- lsp-snippet: landing/match.wado -->
+
+<h3>Templates that keep their types</h3>
+
+<p>
+  A tag receives the template's text and its values apart, each value in its own
+  type. This <code>sql</code> tag is a dozen lines of library code, and what it
+  is given never becomes part of the query text.
+</p>
+
+<!-- lsp-snippet: landing/template.wado -->
+
+<h3>Contracts in the signature</h3>
+
+<p>
+  A <code>contract</code> states what the caller owes, and a call that breaks it
+  stops with the values that broke it. Where the code around a call already keeps
+  the contract, <code>vouched</code> says so, and an optimized build skips the
+  check. The last line here breaks one on purpose.
+</p>
+
+<!-- lsp-snippet: landing/contract.wado -->
+
+<hr class="rule" />
+
 <h2>Why Wado</h2>
 
 <p>
@@ -513,9 +591,10 @@ wado run hello.wado</code></pre>
 
 <ul>
   <li>
-    <strong>Browser support for the Wasm Component Model.</strong> Today, Wado
-    components run on wasmtime. Once browsers ship CM, the same
-    <code>.wasm</code> will run unchanged on the web.
+    <strong>Browser support for the Wasm Component Model.</strong> Wado already
+    runs in the browser, as this page does: the component is translated to
+    JavaScript and core Wasm first. Once browsers ship CM, the same
+    <code>.wasm</code> will load as it is.
   </li>
   <li>
     <strong>WASI&nbsp;1.0.</strong> WASI&nbsp;P3 is the current

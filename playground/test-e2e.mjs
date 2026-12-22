@@ -185,21 +185,24 @@ try {
   check("landing keeps the baked snippet when the toolchain fails to load", keptBaked, `status=${await landingStatus()}`);
   // Where the snippet's parts sit, and how each visible character of its code
   // is drawn: what a reader sees, baked or live.
-  const layout = (page = landing) =>
-    page.evaluate(() =>
-      [".lsp-snippet > :first-child", ".lsp-run", ".lsp-output"]
-        .map((s) => {
-          const { x, y, width, height } = document.querySelector(s).getBoundingClientRect();
-          return JSON.stringify({ x: x + scrollX, y: y + scrollY, width, height });
-        })
-        .join(" "),
+  const FIRST = "#landing-hello";
+  const layout = (page = landing, snippet = FIRST) =>
+    page.evaluate(
+      (snippet) =>
+        [":scope > :first-child", ".lsp-run", ".lsp-output"]
+          .map((s) => {
+            const { x, y, width, height } = document.querySelector(snippet).querySelector(s).getBoundingClientRect();
+            return JSON.stringify({ x: x + scrollX, y: y + scrollY, width, height });
+          })
+          .join(" "),
+      snippet,
     );
-  const looks = (page = landing) =>
-    page.evaluate(() => {
-      const code = document.querySelector(".lsp-snippet .lsp-code code");
+  const looks = (page = landing, snippet = FIRST) =>
+    page.evaluate((snippet) => {
+      const code = document.querySelector(`${snippet} .lsp-code code`);
       const lines = code
         ? [code]
-        : [...document.querySelectorAll(".lsp-snippet .lsp-editor .view-line")].sort(
+        : [...document.querySelectorAll(`${snippet} .lsp-editor .view-line`)].sort(
             (a, b) => parseFloat(a.style.top) - parseFloat(b.style.top),
           );
       const drawn = [];
@@ -214,7 +217,7 @@ try {
         }
       }
       return drawn;
-    });
+    }, snippet);
   // Whether the editor took the baked code's place: a check on the live editor
   // that ran without it would judge the baked code against itself.
   const reached = (page, state) =>
@@ -222,7 +225,7 @@ try {
       () => true,
       () => false,
     );
-  const wentLive = (page) => reached(page, () => !document.querySelector(".lsp-snippet .lsp-code"));
+  const wentLive = (page) => reached(page, () => !document.querySelector("#landing-hello .lsp-code"));
   const runRowHeight = (status, kind) =>
     landing.evaluate(
       ([text, kind]) => {
@@ -362,6 +365,56 @@ try {
     (await landingOutput()) === "Hello, world!\n2 + 3 = 5\n",
     JSON.stringify(await landingOutput()),
   );
+
+  // The other snippets, on the page where the first is already live: each goes
+  // live beside it, served for its own code. The contract's output is the
+  // report of a broken one, whose text is the compiler's, so its start is held.
+  const PRINTS = {
+    "landing-serde": `Order { item: "tea", count: 1 }\n`.repeat(3),
+    "landing-reflect": "word=tea&page=2&exact=true\n",
+    "landing-effects": "[101] open\n[102] close\n",
+    "landing-match": "stop\nYellow: go\nGreen: go\n",
+    "landing-template": `WHERE id = ? AND name = ?\n42\n"' OR 1=1 --"\n`,
+    "landing-contract": "5\nContract of average failed",
+  };
+  const ids = await landing.evaluate(() => [...document.querySelectorAll(".lsp-snippet")].map((s) => s.id));
+  check(
+    "every landing snippet is tested",
+    ids.join() === ["landing-hello", ...Object.keys(PRINTS)].join(),
+    ids.join(),
+  );
+  for (const [id, prints] of Object.entries(PRINTS)) {
+    const breaks = id === "landing-contract";
+    const box = `#${id}`;
+    const [wasAt, wasDrawn] = [await layout(landing, box), await looks(landing, box)];
+    await landing.click(`${box} .run-btn`);
+    const done = await landing
+      .waitForFunction(
+        (box) =>
+          !document.querySelector(`${box} .lsp-code`) &&
+          document.querySelector(`${box} .stop-btn`).disabled &&
+          !document.querySelector(`${box} .run-btn`).disabled,
+        box,
+        { timeout: 60000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    const printed = await landing.evaluate((box) => document.querySelector(`${box} .lsp-output`).textContent, box);
+    check(`${id} runs`, done && (breaks ? printed.startsWith(prints) : printed === prints), JSON.stringify(printed));
+    const [at, drawn] = [await layout(landing, box), await looks(landing, box)];
+    // A broken contract's report is as long as it is; it ends the snippet, so
+    // it moves none of the snippet's other parts.
+    const parts = (l) => (breaks ? l.split(" ").slice(0, 2).join(" ") : l);
+    check(`${id} moves nothing`, parts(at) === parts(wasAt), `baked=${wasAt} live=${at}`);
+    const off = drawn.findIndex((d, i) => d !== wasDrawn[i]);
+    check(
+      `${id} is drawn live as it was baked`,
+      drawn.length === wasDrawn.length && off < 0,
+      `${wasDrawn.length} vs ${drawn.length} characters; first difference: ${wasDrawn[off]} → ${drawn[off]}`,
+    );
+  }
   await landing.close();
 } finally {
   await browser.close();

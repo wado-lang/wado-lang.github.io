@@ -1,0 +1,27 @@
+use { println, Stdout } from "core:cli";
+use args from "core:args";
+use json from "core:json";
+use { Router } from "core:router";
+
+struct Order {
+    item: String,
+    count: i32 = 1,
+}
+
+export fn run() with Stdout {
+    let argv: List<String> = ["--item", "tea"];
+    let a = args::parse::<Order>(argv).unwrap();
+    println(`${a:?}`);
+
+    let input = `{"item": "tea"}`;
+    let b = json::from_string::<Order>(input).unwrap();
+    println(`${b:?}`);
+
+    let mut routes = Router::<String>::new();
+    routes.get("/orders/:item", "order");
+    let path = "/orders/tea";
+    if let Some(hit) = routes.match_path(Get, path) {
+        let c = hit.params.deserialize::<Order>().unwrap();
+        println(`${c:?}`);
+    }
+}

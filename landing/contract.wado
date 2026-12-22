@@ -1,0 +1,16 @@
+use { println, Stdout } from "core:cli";
+
+fn average(xs: &List<i32>) -> i32
+    contract xs.len() > 0, "an average needs a value"
+{
+    let mut sum = 0;
+    for let i of 0..<xs.len() {
+        sum += vouched xs[i];
+    }
+    return sum / xs.len();
+}
+
+export fn run() with Stdout {
+    println(`${average(&[3, 4, 8])}`);
+    println(`${average(&[])}`);
+}

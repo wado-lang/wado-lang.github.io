@@ -1,0 +1,20 @@
+use { println, Stdout } from "core:cli";
+
+enum Light {
+    Red,
+    Yellow,
+    Green,
+}
+
+fn action(light: Light) -> String {
+    return match light {
+        _::Red => "stop",
+        other => `${other}: go`,
+    };
+}
+
+export fn run() with Stdout {
+    println(action(Light::Red));
+    println(action(Light::Yellow));
+    println(action(Light::Green));
+}

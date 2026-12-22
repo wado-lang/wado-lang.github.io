@@ -2,7 +2,6 @@
 // pushed diagnostics, plus hover, definition, references, document highlight,
 // semantic tokens, and inlay hints providers.
 
-const DOCUMENT_URI = "file:///playground.wado";
 const DEBOUNCE_MS = 200;
 
 const toMonacoPosition = (pos) => ({ lineNumber: pos.line + 1, column: pos.character + 1 });
@@ -21,7 +20,20 @@ export async function startWadoLsp(runtimeBase) {
   const { WadoLsp } = await import(new URL("lsp-client.js", runtimeBase));
   const lsp = new WadoLsp(new URL("lsp-worker.js", runtimeBase));
   const init = await lsp.initialize();
-  return { lsp, legend: init.capabilities.semanticTokensProvider?.legend };
+  return serverOn(lsp, init.capabilities.semanticTokensProvider?.legend);
+}
+
+/**
+ * The server `lsp` speaks to, for `bindWadoLsp` to serve editors from.
+ * `showDiagnostics` holds what shows each open document's diagnostics, by URI:
+ * the client keeps one handler per notification, whatever number of documents.
+ */
+export function serverOn(lsp, legend) {
+  const showDiagnostics = new Map();
+  lsp.onNotification("textDocument/publishDiagnostics", ({ uri, diagnostics }) =>
+    showDiagnostics.get(uri)?.(diagnostics),
+  );
+  return { lsp, legend, showDiagnostics };
 }
 
 /** Start the language server and serve `editor` from it. */
@@ -41,18 +53,21 @@ function firstAnswer() {
 }
 
 /**
- * Serve `editor`'s one document from a server `startWadoLsp` started. Returns
- * a promise that resolves once Monaco has the server's first answer for the
- * document's semantic tokens and inlay hints, whether it served them or failed.
+ * Serve `editor`'s document from a server `startWadoLsp` started, which may
+ * serve other editors too. Returns a promise that resolves once Monaco has the
+ * server's first answer for the document's semantic tokens and inlay hints,
+ * whether it served them or failed.
  */
-export function bindWadoLsp(monaco, editor, { lsp, legend }) {
+export function bindWadoLsp(monaco, editor, { lsp, legend, showDiagnostics }) {
   const model = editor.getModel();
+  const documentUri = `file://${model.uri.path}.wado`;
+  // The providers below answer for this model alone.
+  const selector = { language: "wado", scheme: model.uri.scheme, pattern: model.uri.path };
   const firstTokens = firstAnswer();
   const firstHints = firstAnswer();
   const served = Promise.all([legend && firstTokens.settled, firstHints.settled]);
 
-  lsp.onNotification("textDocument/publishDiagnostics", ({ uri, diagnostics }) => {
-    if (uri !== DOCUMENT_URI) return;
+  showDiagnostics.set(documentUri, (diagnostics) =>
     monaco.editor.setModelMarkers(
       model,
       "wado-lsp",
@@ -64,31 +79,30 @@ export function bindWadoLsp(monaco, editor, { lsp, legend }) {
         code: d.code,
         tags: d.tags,
       })),
-    );
-  });
+    ),
+  );
 
-  lsp.didOpen(DOCUMENT_URI, model.getValue());
+  lsp.didOpen(documentUri, model.getValue());
 
   let pending = null;
   model.onDidChangeContent(() => {
     clearTimeout(pending);
-    pending = setTimeout(() => lsp.didChange(DOCUMENT_URI, model.getValue()), DEBOUNCE_MS);
+    pending = setTimeout(() => lsp.didChange(documentUri, model.getValue()), DEBOUNCE_MS);
   });
 
   const positionParams = (position) => ({
-    textDocument: { uri: DOCUMENT_URI },
+    textDocument: { uri: documentUri },
     position: fromMonacoPosition(position),
   });
 
   const localLocations = (result) => {
     const locations = Array.isArray(result) ? result : result ? [result] : [];
     return locations
-      .filter((loc) => loc.uri === DOCUMENT_URI)
+      .filter((loc) => loc.uri === documentUri)
       .map((loc) => ({ uri: model.uri, range: toMonacoRange(loc.range) }));
   };
 
-  const LANG = "wado";
-  monaco.languages.registerHoverProvider(LANG, {
+  monaco.languages.registerHoverProvider(selector, {
     provideHover: async (_m, position) => {
       const h = await lsp.request("textDocument/hover", positionParams(position));
       if (!h) return null;
@@ -99,12 +113,12 @@ export function bindWadoLsp(monaco, editor, { lsp, legend }) {
     },
   });
 
-  monaco.languages.registerDefinitionProvider(LANG, {
+  monaco.languages.registerDefinitionProvider(selector, {
     provideDefinition: async (_m, position) =>
       localLocations(await lsp.request("textDocument/definition", positionParams(position))),
   });
 
-  monaco.languages.registerReferenceProvider(LANG, {
+  monaco.languages.registerReferenceProvider(selector, {
     provideReferences: async (_m, position) =>
       localLocations(
         await lsp.request("textDocument/references", {
@@ -114,7 +128,7 @@ export function bindWadoLsp(monaco, editor, { lsp, legend }) {
       ),
   });
 
-  monaco.languages.registerDocumentHighlightProvider(LANG, {
+  monaco.languages.registerDocumentHighlightProvider(selector, {
     provideDocumentHighlights: async (_m, position) => {
       const highlights = await lsp.request("textDocument/documentHighlight", positionParams(position));
       return (highlights ?? []).map((h) => ({ range: toMonacoRange(h.range), kind: h.kind }));
@@ -122,11 +136,11 @@ export function bindWadoLsp(monaco, editor, { lsp, legend }) {
   });
 
   if (legend) {
-    monaco.languages.registerDocumentSemanticTokensProvider(LANG, {
+    monaco.languages.registerDocumentSemanticTokensProvider(selector, {
       getLegend: () => legend,
       provideDocumentSemanticTokens: async () => {
         const tokens = await firstTokens.track(() =>
-          lsp.request("textDocument/semanticTokens/full", { textDocument: { uri: DOCUMENT_URI } }),
+          lsp.request("textDocument/semanticTokens/full", { textDocument: { uri: documentUri } }),
         );
         return { data: new Uint32Array(tokens?.data ?? []), resultId: null };
       },
@@ -134,11 +148,11 @@ export function bindWadoLsp(monaco, editor, { lsp, legend }) {
     });
   }
 
-  monaco.languages.registerInlayHintsProvider(LANG, {
+  monaco.languages.registerInlayHintsProvider(selector, {
     provideInlayHints: async (_m, range) => {
       const hints = await firstHints.track(() =>
         lsp.request("textDocument/inlayHint", {
-          textDocument: { uri: DOCUMENT_URI },
+          textDocument: { uri: documentUri },
           range: {
             start: fromMonacoPosition(range.getStartPosition()),
             end: fromMonacoPosition(range.getEndPosition()),
