@@ -370,7 +370,7 @@ try {
   // live beside it, served for its own code. The contract's output is the
   // report of a broken one, whose text is the compiler's, so its start is held.
   const PRINTS = {
-    "landing-serde": `Order { item: "tea", count: 1 }\n`.repeat(3),
+    "landing-serde": "Order { id: 7, qty: 1 }\n".repeat(3),
     "landing-reflect": "word=tea&page=2&exact=true\n",
     "landing-effects": "[101] open\n[102] close\n",
     "landing-match": "stop\nYellow: go\nGreen: go\n",
@@ -383,6 +383,23 @@ try {
     ids.join() === ["landing-hello", ...Object.keys(PRINTS)].join(),
     ids.join(),
   );
+  // The narrowest phone wraps a line soonest, and a wrapped line needs room that
+  // `--lines` does not keep. A broken contract's report is longer than its pane.
+  const narrow = await browser.newPage({ viewport: { width: 320, height: 780 } });
+  await narrow.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+  const grown = await narrow.evaluate(
+    (prints) =>
+      prints.filter(([id, text]) => {
+        const pane = document.querySelector(`#${id} .lsp-output`);
+        const kept = pane.getBoundingClientRect().height;
+        pane.textContent = text;
+        return pane.getBoundingClientRect().height !== kept;
+      }),
+    Object.entries(PRINTS).filter(([id]) => id !== "landing-contract"),
+  );
+  await narrow.close();
+  check("every landing output fits its pane on the narrowest phone", grown.length === 0, JSON.stringify(grown));
+
   // The server the first snippet started is gone by now, as after a crash: the
   // next one to go live needs one that answers.
   const lspWorker = landing.workers().find((w) => w.url().endsWith("/lsp-worker.js"));

@@ -4,22 +4,22 @@ use json from "core:json";
 use { Router } from "core:router";
 
 struct Order {
-    item: String,
-    count: i32 = 1,
+    id: i32,
+    qty: i32 = 1,
 }
 
 export fn run() with Stdout {
-    let argv: List<String> = ["--item", "tea"];
+    let argv: List<String> = ["--id", "7"];
     let a = args::parse::<Order>(argv).unwrap();
     println(`${a:?}`);
 
-    let input = `{"item": "tea"}`;
+    let input = `{"id": 7}`;
     let b = json::from_string::<Order>(input).unwrap();
     println(`${b:?}`);
 
     let mut routes = Router::<String>::new();
-    routes.get("/orders/:item", "order");
-    let path = "/orders/tea";
+    routes.get("/orders/:id", "order");
+    let path = "/orders/7";
     if let Some(hit) = routes.match_path(Get, path) {
         let c = hit.params.deserialize::<Order>().unwrap();
         println(`${c:?}`);
