@@ -11,10 +11,11 @@ authors = ["FUJI Goro <g.psy.va@gmail.com>"]
 "wasi:cli/command" = "src/main.wado"
 
 [test]
-# The GPT-2 page's component is its own package, built by `mise run gpt2-build`.
-# The landing page's snippets are programs of their own, which the build hands
-# to `wado lsp`, and fails on any error it reports.
-exclude = ["gpt2/**", "landing/**"]
+# The GPT-2 and Gemma pages' components are packages of their own, built by
+# `mise run gpt2-build` and `mise run gemma-build`. The landing page's snippets
+# are programs of their own, which the build hands to `wado lsp`, and fails on
+# any error it reports.
+exclude = ["gpt2/**", "gemma/**", "landing/**"]
 
 [registries]
 default = "oci://ghcr.io"
