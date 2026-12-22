@@ -56,7 +56,9 @@ export function wireRunPanel({ source, runInWorker, runButton, stopButton, statu
     stopButton.disabled = false;
     setStatus("starting…", "progress");
     const t0 = performance.now();
-    job = runInWorker({ source: source(), stdin: "", args: [], files: {}, onEvent });
+    // O1, as `wado run` compiles: the reader waits for the compile, so O2's
+    // longer optimizer costs more than its faster code saves.
+    job = runInWorker({ source: source(), optLevel: "O1", stdin: "", args: [], files: {}, onEvent });
     try {
       const { exitCode } = await job.result;
       const ms = Math.round(performance.now() - t0);
