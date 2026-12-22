@@ -679,9 +679,14 @@ wado run hello.wado</code></pre>
         statusEl.classList.toggle("err", kind === "err");
         statusEl.classList.toggle("progress", kind === "progress");
       }
+      // Tell the analytics how a Run ended. Under Do Not Track there is no `gtag`.
+      function report(result, details) {
+        if (window.gtag) window.gtag("event", "run_snippet", Object.assign({ snippet: snippet.id, result: result }, details));
+      }
       runButton.addEventListener("click", function () {
         if (loading) return;
         if (typeof WebAssembly.Suspending !== "function") {
+          report("unsupported");
           setStatus("Running needs a JSPI-capable browser — Chrome or Chromium 137+.", "err");
           return;
         }
@@ -694,10 +699,11 @@ wado run hello.wado</code></pre>
         document.head.appendChild(css);
         import("/playground/landing.js").then(function (toolchain) {
           return toolchain.goLive(snippet, {
-            runButton: runButton, stopButton: stopButton, statusEl: statusEl, outputEl: outputEl,
+            runButton: runButton, stopButton: stopButton, statusEl: statusEl, outputEl: outputEl, report: report,
           });
         }).catch(function (err) {
           console.error(err);
+          report("load_failed");
           setStatus("could not load the compiler", "err");
           runButton.disabled = false;
           loading = false;

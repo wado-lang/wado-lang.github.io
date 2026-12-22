@@ -85,7 +85,12 @@ const check = (name, pass, detail) => {
   if (!pass) failed++;
 };
 
-const browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox"] });
+// The runs below are not a reader's, so they never reach Google Analytics.
+const LAUNCH = {
+  executablePath: chromePath(),
+  args: ["--no-sandbox", "--host-resolver-rules=MAP www.googletagmanager.com ~NOTFOUND"],
+};
+const browser = await chromium.launch(LAUNCH);
 try {
   const page = await browser.newPage();
   page.on("pageerror", (e) => console.log("[pageerror]", e.message));
@@ -289,11 +294,7 @@ try {
   // On a phone the code is wider than the snippet, so it scrolls sideways: under
   // a scrollbar that takes no room, as phones draw one, and under one that
   // does, as a desktop may: Playwright hides scrollbars unless told not to.
-  const scrolling = await chromium.launch({
-    executablePath: chromePath(),
-    args: ["--no-sandbox"],
-    ignoreDefaultArgs: ["--hide-scrollbars"],
-  });
+  const scrolling = await chromium.launch({ ...LAUNCH, ignoreDefaultArgs: ["--hide-scrollbars"] });
   for (const [where, host] of [
     ["a phone", browser],
     ["a screen as narrow whose scrollbars take room", scrolling],
@@ -452,6 +453,35 @@ try {
     .catch(() => {});
   const started = await landing.evaluate(() => [...globalThis.__started]);
   check("landing Ctrl+Enter runs the snippet it is pressed in", started.join() === "landing-match", started.join());
+  await landing
+    .waitForFunction(() => document.querySelector("#landing-match .stop-btn").disabled, null, { timeout: 60000 })
+    .catch(() => {});
+
+  const eventsOf = (page) =>
+    page.evaluate(() => window.dataLayer.filter((e) => e[0] === "event").map((e) => [e[1], e[2]]));
+  const old = await browser.newPage();
+  await old.addInitScript(() => delete WebAssembly.Suspending);
+  await old.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+  await old.click(`${FIRST} .run-btn`);
+  const refused = JSON.stringify(await eventsOf(old));
+  await old.close();
+  check(
+    "landing reports a browser that cannot run",
+    refused === '[["run_snippet",{"snippet":"landing-hello","result":"unsupported"}]]',
+    refused,
+  );
+  // What the page tells the analytics of each Run above, first to last.
+  const events = await eventsOf(landing);
+  const told = events.map(([name, e]) => `${name} ${e.snippet} ${e.result}${e.edited ? " edited" : ""}`);
+  const expected = [
+    "run_snippet landing-hello load_failed",
+    "run_snippet landing-hello ok",
+    "run_snippet landing-hello ok edited",
+    ...Object.keys(PRINTS).map((id) => `run_snippet ${id} ${id === "landing-contract" ? "error" : "ok"}`),
+    "run_snippet landing-match ok",
+  ];
+  const timed = events.every(([, e]) => (e.result === "load_failed" ? !("duration_ms" in e) : e.duration_ms > 0));
+  check("landing reports each Run", told.join() === expected.join() && timed, JSON.stringify(events));
   await landing.close();
 } finally {
   await browser.close();

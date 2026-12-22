@@ -127,13 +127,16 @@ function geometryFromPage(pre, code) {
  * Run `snippet`'s program, and replace its baked code with an editor on the
  * real language server once the server is up. The editor grows with its
  * content, so the page scrolls rather than the editor. A failed load of the
- * runner leaves the snippet baked, and Run can try again.
+ * runner leaves the snippet baked, and Run can try again. `report` gets each
+ * run's result, its duration, and whether the reader had edited the code, never
+ * the code itself.
  */
-export async function goLive(snippet, { runButton, stopButton, statusEl, outputEl }) {
+export async function goLive(snippet, { runButton, stopButton, statusEl, outputEl, report }) {
   const runInWorker = await loadRunner(RUNTIME);
   const pre = snippet.querySelector(".lsp-code");
   const code = pre.querySelector("code");
-  let source = () => bakedSource(code);
+  const baked = bakedSource(code);
+  let source = () => baked;
   const { run, setStatus } = wireRunPanel({
     source: () => source(),
     runInWorker,
@@ -141,6 +144,7 @@ export async function goLive(snippet, { runButton, stopButton, statusEl, outputE
     stopButton,
     statusEl,
     outputEl,
+    onRun: ({ source, result, ms }) => report(result, { duration_ms: ms, edited: source !== baked }),
   });
   // The program runs on the baked code while the server starts: the baked code
   // already shows what the server would, so it stays until the server can.
