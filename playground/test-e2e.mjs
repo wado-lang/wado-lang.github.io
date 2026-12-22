@@ -1,9 +1,9 @@
 // End-to-end smoke test for the /playground/ page: serves the repo root and
 // drives a JSPI-capable Chromium through the full stack — Monaco up, LSP
 // ready, run the default program, diagnostics on a type error, hover. Then the
-// landing page's live snippet: nothing heavy until Run, which runs it and turns
-// it into an editor that looks as the baked code did, and runs it again once
-// edited.
+// landing page's live snippets: nothing heavy until Run, which runs a snippet
+// and turns it into an editor that looks as the baked code did, and runs it
+// again once edited.
 //
 // Usage: node playground/test-e2e.mjs
 // Requires a built page (playground-runtime + playground-build), the baked
@@ -383,6 +383,10 @@ try {
     ids.join() === ["landing-hello", ...Object.keys(PRINTS)].join(),
     ids.join(),
   );
+  // The server the first snippet started is gone by now, as after a crash: the
+  // next one to go live needs one that answers.
+  const lspWorker = landing.workers().find((w) => w.url().endsWith("/lsp-worker.js"));
+  await lspWorker.evaluate(() => postMessage({ type: "error", text: "crashed by the test" }));
   for (const [id, prints] of Object.entries(PRINTS)) {
     const breaks = id === "landing-contract";
     const box = `#${id}`;
@@ -415,6 +419,22 @@ try {
       `${wasDrawn.length} vs ${drawn.length} characters; first difference: ${wasDrawn[off]} → ${drawn[off]}`,
     );
   }
+  // With every snippet live, the shortcut runs the one it is pressed in.
+  await landing.evaluate(() => {
+    globalThis.__started = new Set();
+    for (const s of document.querySelectorAll(".lsp-snippet")) {
+      new MutationObserver(() => globalThis.__started.add(s.id)).observe(s.querySelector(".lsp-status"), {
+        childList: true,
+      });
+    }
+  });
+  await landing.click("#landing-match .view-lines");
+  await landing.keyboard.press("Control+Enter");
+  await landing
+    .waitForFunction(() => globalThis.__started.size > 0, null, { timeout: 10000 })
+    .catch(() => {});
+  const started = await landing.evaluate(() => [...globalThis.__started]);
+  check("landing Ctrl+Enter runs the snippet it is pressed in", started.join() === "landing-match", started.join());
   await landing.close();
 } finally {
   await browser.close();

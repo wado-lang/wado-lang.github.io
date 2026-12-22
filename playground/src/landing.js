@@ -15,16 +15,24 @@ const THEME = "wado-landing";
 // Brackets take their token's colour, as in the baked code, not a pair's.
 monaco.languages.setLanguageConfiguration("wado", { ...wadoLanguageConfiguration, colorizedBracketPairs: [] });
 
-let server = null;
+let starting = null; // the promise of the server, or null to start one
+let started = null; // that server, once it is up
 
-/** The language server every live snippet shares, or null if it fails to start. */
+/**
+ * The language server every live snippet shares, or null if it fails to start.
+ * A server that failed to start or has crashed is replaced for the next snippet
+ * to go live.
+ */
 function sharedServer() {
-  server ??= startWadoLsp(RUNTIME).catch((err) => {
-    console.error(err);
-    server = null; // the next snippet to go live tries again
-    return null;
-  });
-  return server;
+  if (started?.lsp.exited) starting = started = null;
+  starting ??= startWadoLsp(RUNTIME).then(
+    (server) => (started = server),
+    (err) => {
+      console.error(err);
+      return (starting = null);
+    },
+  );
+  return starting;
 }
 
 /** The source a baked snippet shows: its code without the inlay hints. */
@@ -181,5 +189,11 @@ export async function goLive(snippet, { runButton, stopButton, statusEl, outputE
   pre.replaceWith(host);
   for (const tip of snippet.querySelectorAll(".lsp-tip")) tip.remove();
   source = () => editor.getValue();
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, run);
+  // An action, since `addCommand` binds the key for every editor on the page.
+  editor.addAction({
+    id: "wado-run",
+    label: "Run",
+    keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
+    run,
+  });
 }
