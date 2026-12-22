@@ -2,9 +2,10 @@
 //! What the Gemma page calls: load the model onto the browser's GPU once, then
 //! ask it a question and take the answer a few tokens at a time.
 
-// The playground runtime serves `core:message`.
-
 use { HashMap } from "core:collections";
+
+// The playground runtime serves it, so the lint on it is waived.
+
 use { Responder } from "core:message";
 use {
     Webgpu,
