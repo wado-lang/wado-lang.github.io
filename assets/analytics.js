@@ -16,7 +16,8 @@ function init() {
     // localStorage unavailable (e.g. private mode) — treat as undecided.
   }
 
-  if (stored === "granted") load();
+  // "granted" answered an earlier banner, which asked for less: ask again.
+  if (stored === "accepted") load();
   else if (stored !== "denied") showBanner();
 }
 
@@ -93,7 +94,7 @@ function showBanner() {
   document.body.append(banner);
 
   banner.querySelector(".wc-accept").addEventListener("click", () => {
-    persist("granted");
+    persist("accepted");
     load();
     banner.remove();
   });

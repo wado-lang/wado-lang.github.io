@@ -174,7 +174,7 @@ try {
   );
 
   const landing = await browser.newPage();
-  await landing.addInitScript(() => localStorage.setItem("wado-analytics-consent", "granted"));
+  await landing.addInitScript(() => localStorage.setItem("wado-analytics-consent", "accepted"));
   const fetchedBeforeRun = [];
   landing.on("request", (r) => fetchedBeforeRun.push(r.url()));
   await landing.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
@@ -487,6 +487,12 @@ try {
       `before the choice=${early} requests=${asked.join()} banner=${banner} told=${JSON.stringify(told)}`,
     );
   }
+  const earlier = await browser.newPage();
+  await earlier.addInitScript(() => localStorage.setItem("wado-analytics-consent", "granted"));
+  await earlier.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+  const asksAgain = await earlier.evaluate(() => !window.gtag && Boolean(document.querySelector("#wado-consent")));
+  await earlier.close();
+  check("consent to an earlier banner is asked for again", asksAgain, `${asksAgain}`);
   // What the page tells the analytics of each Run above, first to last.
   const events = await eventsOf(landing);
   const told = events.map(([name, e]) => `${name} ${e.snippet} ${e.result}${e.edited ? " edited" : ""}`);
