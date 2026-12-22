@@ -679,7 +679,8 @@ wado run hello.wado</code></pre>
         statusEl.classList.toggle("err", kind === "err");
         statusEl.classList.toggle("progress", kind === "progress");
       }
-      // Tell the analytics how a Run ended. Under Do Not Track there is no `gtag`.
+      // Tell the analytics how a Run ended, if the reader accepted them: there is
+      // no `gtag` otherwise.
       function report(result, details) {
         if (window.gtag) window.gtag("event", "run_snippet", Object.assign({ snippet: snippet.id, result: result }, details));
       }

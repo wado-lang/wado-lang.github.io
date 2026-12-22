@@ -85,10 +85,11 @@ const check = (name, pass, detail) => {
   if (!pass) failed++;
 };
 
-// The runs below are not a reader's, so they never reach Google Analytics.
+// The runs below are not a reader's, so they never reach Google Analytics. A
+// proxy would resolve the name itself, past the rule.
 const LAUNCH = {
   executablePath: chromePath(),
-  args: ["--no-sandbox", "--host-resolver-rules=MAP www.googletagmanager.com ~NOTFOUND"],
+  args: ["--no-sandbox", "--no-proxy-server", "--host-resolver-rules=MAP www.googletagmanager.com ~NOTFOUND"],
 };
 const browser = await chromium.launch(LAUNCH);
 try {
@@ -173,6 +174,7 @@ try {
   );
 
   const landing = await browser.newPage();
+  await landing.addInitScript(() => localStorage.setItem("wado-analytics-consent", "granted"));
   const fetchedBeforeRun = [];
   landing.on("request", (r) => fetchedBeforeRun.push(r.url()));
   await landing.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
@@ -458,18 +460,33 @@ try {
     .catch(() => {});
 
   const eventsOf = (page) =>
-    page.evaluate(() => window.dataLayer.filter((e) => e[0] === "event").map((e) => [e[1], e[2]]));
-  const old = await browser.newPage();
-  await old.addInitScript(() => delete WebAssembly.Suspending);
-  await old.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
-  await old.click(`${FIRST} .run-btn`);
-  const refused = JSON.stringify(await eventsOf(old));
-  await old.close();
-  check(
-    "landing reports a browser that cannot run",
-    refused === '[["run_snippet",{"snippet":"landing-hello","result":"unsupported"}]]',
-    refused,
-  );
+    page.evaluate(() => (window.dataLayer ?? []).filter((e) => e[0] === "event").map((e) => [e[1], e[2]]));
+  // A reader's choice, in a browser that cannot run: nothing of the analytics
+  // loads before Accept, after Decline, or on the next visit after it.
+  for (const [choice, reports] of [
+    ["decline", []],
+    ["accept", [["run_snippet", { snippet: "landing-hello", result: "unsupported" }]]],
+  ]) {
+    const old = await browser.newPage();
+    const asked = [];
+    old.on("request", (r) => r.url().includes("google") && asked.push(r.url()));
+    await old.addInitScript(() => delete WebAssembly.Suspending);
+    await old.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+    await old.click(`${FIRST} .run-btn`);
+    const early = [asked.length, (await eventsOf(old)).length];
+    await old.click(`.wc-${choice}`);
+    await old.click(`${FIRST} .run-btn`);
+    const told = await eventsOf(old);
+    await old.reload({ waitUntil: "load" });
+    const banner = await old.locator("#wado-consent").count();
+    await old.close();
+    const loads = choice === "accept" ? 2 : 0;
+    check(
+      `the analytics after ${choice}`,
+      early.join() === "0,0" && asked.length === loads && banner === 0 && JSON.stringify(told) === JSON.stringify(reports),
+      `before the choice=${early} requests=${asked.join()} banner=${banner} told=${JSON.stringify(told)}`,
+    );
+  }
   // What the page tells the analytics of each Run above, first to last.
   const events = await eventsOf(landing);
   const told = events.map(([name, e]) => `${name} ${e.snippet} ${e.result}${e.edited ? " edited" : ""}`);
