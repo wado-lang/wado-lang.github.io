@@ -1,9 +1,9 @@
 ---json
 {
     "title": "Loam Is Becoming a Practical ONNX Compiler",
-    "date": "2026-12-24",
+    "date": "2026-12-25",
     "author": "FUJI Goro",
-    "description": "Loam compiles an ONNX model into Wado source code. In three months it has gained a WebGPU backend, a backend that compiles for TPUs, and 75 more operators. Gemma 3 runs on your GPU inside this post, and gpt-oss-20b runs on a GPU with 8 GB of memory.",
+    "description": "Loam compiles an ONNX model into Wado source code. In three months it has gained a WebGPU backend, a TPU backend, and 75 more operators. Gemma 3 runs on your GPU inside this post, and gpt-oss-20b runs on a GPU with 8 GB of memory.",
     "tags": [],
     "index": true
 }
@@ -24,9 +24,8 @@ Loam ran GPT-2 on the CPU, and the demo felt like a toy. This one moved me a
 little when I first ran it. On my MacBook Pro (M3 Pro, late 2023) it answers at
 138.7 tokens a second.
 
-This post covers the three things that changed in between: a WebGPU backend, a
-backend that compiles for TPUs, and many more operators. After that, I look at
-how practical Loam is now.
+This post covers the three things that changed in between: a WebGPU backend, a TPU
+backend, and many more operators. After that, I look at how practical Loam is now.
 
 ## One model, three backends
 
@@ -74,11 +73,10 @@ TPU, Loam writes the whole graph out as StableHLO, the language XLA reads, and
 hands it over through PJRT, XLA's plugin interface. `wado run-pjrt` is the
 command that does this.
 
-That said, it hasn't run on a real TPU yet. What we have checked is two halves of
-it. Google's TPU plugin compiles Gemma 3 and gpt-oss-20b for a TPU v5e. And on
-XLA's CPU plugin, which takes the same path, both models run and pick the same
-tokens as onnxruntime, the standard runtime for ONNX. Running them on the real
-thing is next.
+I have now run it on a real TPU, and it works. Day to day, though, you don't need
+one to develop with. XLA also has a CPU plugin, which takes the same path. On it,
+Gemma 3 and gpt-oss-20b pick the same tokens as onnxruntime, the standard runtime
+for ONNX.
 
 ## From 37 operators to 112
 
@@ -142,7 +140,7 @@ Loam's goal is to run every model onnxruntime runs, and it isn't there yet:
   `Scan`), and image operators such as `Resize` are the large groups.
 - It reads quantized weights only through onnxruntime's operators above. ONNX's
   own, such as `QuantizeLinear` and `DequantizeLinear`, are not done.
-- It hasn't run on a real TPU, as I said above.
+- We haven't published benchmarks on a TPU yet.
 - In the browser, it needs Chrome or Chromium 137+ with WebGPU.
 
 The [roadmap](https://github.com/wado-lang/wado/blob/main/package-loam/TODO.md)
