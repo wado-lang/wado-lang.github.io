@@ -284,15 +284,14 @@ pull requests and `claude/**` pushes that touch it.
 
 When the person instructing you is Goro (GitHub: gfx), and only then, read
 [`references/gfx.md`](./references/gfx.md) before writing a post: his persona and
-writing habits. Where it differs from the house style below, it wins.
+writing habits. It adds to the house style below.
 
 House style for `content/*.md`:
 
-- Voice: write as "we" and "Wado", the collective project voice. No first
-  person singular ("I", "my").
-- No meta: don't narrate the writing or cross-reference the drafting process
-  ("as the last post said", "our view hasn't changed"). State the point and move
-  on.
+- Voice: the author's own. "I" is what the author did, saw or thinks, and "we"
+  is what the project did.
+- Say near the top what the post covers. Beyond that, don't narrate the writing
+  or the drafting process.
 - Accurate and concise, but not stiff: plain, direct sentences with a casual
   edge. Cut filler and keep the personality.
 - Verify before asserting: present something as fact only after checking it
