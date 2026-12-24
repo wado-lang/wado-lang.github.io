@@ -45,7 +45,8 @@ Sheaf generates the blog and the docs. It is the Wado package rooted here
 `wado-lang:gale-highlight-wado`. Marl escapes raw HTML and filters link schemes,
 so the output is safe by construction. The exception is what Marl hands to
 `src/render_hook.wado`, fenced code and HTML comments: it inserts the result
-verbatim, so that file keeps it safe. Comments stay in the page.
+verbatim, so that file keeps it safe. Comments stay in the page, except
+`<!-- demo: gemma3 -->`, which puts `/gemma3/` there in a frame.
 
 All I/O is in `src/main.wado`, through `core:fs` and `core:process`. The rest
 is pure and tested without I/O. Each run replaces `_site/`. An unreadable

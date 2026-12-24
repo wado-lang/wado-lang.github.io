@@ -1,6 +1,6 @@
 //! Internal link checker over the generated site. It reports links whose target
 //! is not among the generated files; external URLs, `#fragment`-only links, and
-//! `/assets/*` (served from the committed assets, not generated here) are out of
+//! `/assets/*` and the model pages (committed, not generated here) are out of
 //! scope. Purely a warning: it never fails the build.
 
 use { SiteFile } from "./site.wado";
@@ -41,7 +41,7 @@ pub fn check_links(files: &List<SiteFile>) -> List<BrokenLink> {
 }
 
 /// The generated-file path a link points at, or `None` when it is out of scope
-/// (external, fragment-only, or an `/assets` reference).
+/// (external, fragment-only, an `/assets` reference, or a model page).
 fn resolve(dir: &String, url: &String) -> Option<String> {
     if url.contains(":") {
         return Option::None;
@@ -62,7 +62,7 @@ fn resolve(dir: &String, url: &String) -> Option<String> {
 }
 
 fn map_absolute(rest: StrSlice) -> Option<String> {
-    if rest.is_empty() || rest.starts_with("assets/") {
+    if rest.is_empty() || rest.starts_with("assets/") || rest.starts_with("gpt2/") || rest.starts_with("gemma3/") {
         return Option::None;
     }
     if let Some(r) = rest.strip_prefix("blog/") {

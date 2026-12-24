@@ -6,7 +6,8 @@ const GA_ID = "G-NVQNT18PGN";
 const STORAGE_KEY = "wado-analytics-consent";
 
 const doNotTrack = navigator.doNotTrack === "1" || window.doNotTrack === "1";
-if (!doNotTrack) init();
+// A page in a post's frame leaves the banner and the page view to the post.
+if (!doNotTrack && window === window.top) init();
 
 function init() {
   let stored = null;

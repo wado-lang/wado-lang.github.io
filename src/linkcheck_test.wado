@@ -19,11 +19,11 @@ test "accepts a relative cross-link to an existing file" {
     assert check_links(&files).is_empty();
 }
 
-test "ignores external, asset, and fragment links" {
+test "ignores external, asset, model page, and fragment links" {
     let files: List<SiteFile> = [
         SiteFile {
             path: "docs/a.html",
-            content: `<a href="https://x.dev/y.html">e</a><img src="/assets/logo.png" /><a href="#top">t</a>`,
+            content: `<a href="https://x.dev/y.html">e</a><img src="/assets/logo.png" /><iframe src="/gemma3/"></iframe><a href="#top">t</a>`,
         },
     ];
     assert check_links(&files).is_empty();

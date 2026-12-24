@@ -47,6 +47,8 @@ on all four, so this lists what recurs across them. Quotes are translated.
 ## In English
 
 - Write as "I" for what he did, saw or thinks.
+- Don't introduce him. The byline does, and he has written here many times.
+- Don't explain again what an earlier post explained. Link to it.
 - Never invent an experience, a feeling or an opinion for him. Take them from
   what he has said, and ask him where the post needs one.
 

@@ -8,6 +8,11 @@ test "render keeps an inline comment as an HTML comment" {
     assert render("a <!-- note --> b") == "<p>a <!-- note --> b</p>";
 }
 
-test "render breaks a `--!>` that would end the comment early" {
+test "render frames the model page a demo comment names" {
+    assert render("<!-- demo: gemma3 -->") == `<iframe class="demo" src="/gemma3/" title="The gemma3 demo"></iframe>`;
+    assert !render(`<!-- demo: x"><b> -->`).contains("<b>");
+}
+
+test "render breaks a`--!>` that would end the comment early" {
     assert render("<!-- a --!><b>x</b> -->") == "<!-- a --!&gt;<b>x</b> -->";
 }

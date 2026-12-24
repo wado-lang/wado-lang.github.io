@@ -20,6 +20,7 @@ modelPage({
   },
   show({ text, tokens, first, ms }) {
     output.textContent = text;
+    output.scrollTop = output.scrollHeight; // framed, the answer scrolls in its box
     const rate = tokens > 1 ? ` · then ${(((tokens - 1) * 1000) / ms).toFixed(1)} tokens/s` : "";
     return `${tokens} token${tokens === 1 ? "" : "s"} · the first took ${(first / 1000).toFixed(2)} s${rate}`;
   },

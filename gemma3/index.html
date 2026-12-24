@@ -7,6 +7,11 @@
 <meta name="description" content="Gemma 3 (270M) compiled from its ONNX graph by Loam, running on your GPU in the browser as a Wado WebAssembly component." />
 <link rel="icon" type="image/png" href="/assets/wado-512.png" />
 <link rel="apple-touch-icon" href="/assets/wado-512.png" />
+<base target="_top" />
+<script>
+  // In a post's frame, the page is the demo alone.
+  if (window !== window.top) document.documentElement.classList.add("framed");
+</script>
 <script type="module" src="/assets/analytics.js"></script>
 <link rel="stylesheet" href="/assets/model-page.css" />
 </head>
