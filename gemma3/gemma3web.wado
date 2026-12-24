@@ -1,0 +1,193 @@
+#![allow(unportable_import)]
+//! What the Gemma page calls: load the model onto the browser's GPU once, then
+//! ask it a question and take the answer a few tokens at a time. The page runs
+//! it on the playground runtime, which serves `core:message`.
+
+use { HashMap } from "core:collections";
+use { Responder } from "core:message";
+use {
+    Webgpu,
+    Gpu,
+    GpuAdapter,
+    GpuDevice,
+    GpuQueue,
+    GpuCommandEncoder,
+    GpuCommandBuffer,
+    GpuBuffer,
+    GpuBindGroupLayout,
+    GpuBindGroup,
+    GpuShaderModule,
+    GpuComputePipeline,
+    GpuComputePassEncoder,
+    GpuSupportedFeatures,
+    GpuSupportedLimits,
+    RecordOptionGpuSize64,
+} from "wasi:webgpu";
+use { Sampling, Tensor, WebGpuBackend } from "wado-lang:loam";
+use {
+    Tokenizer,
+} from "https://huggingface.co/onnx-community/gemma-3-270m-it-ONNX/resolve/2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0/tokenizer.json"
+    with {
+        type: "hf-tokenizer",
+        integrity: "sha256:55da1312bdf1d7d8fe8d9d1b3eed04086261149e6034e0ac3f8c633b67f5aac8",
+        generator: { module: "wado-lang:loam" },
+    };
+/// The graph alone. `model.json` names the file of its weights, at the same
+/// revision.
+use gemma from "https://huggingface.co/onnx-community/gemma-3-270m-it-ONNX/resolve/2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0/onnx/model_q4.onnx"
+    with {
+        type: "onnx",
+        integrity: "sha256:cb3615746a988839308507933d4e0501ff695e747a0a0ce15c0ef53083f8ec54",
+        generator: {
+            module: "wado-lang:loam",
+            options: {
+                dims: { batch_size: 1 },
+                last: { logits: 1 },
+                decode: { ids: "input_ids", mask: "attention_mask", logits: "logits" },
+            },
+        },
+    };
+
+/// How many tokens one `more` picks, with one read back from the device.
+global STEP: i32 = 8;
+
+/// How many tokens follow an answer's first at most.
+global ROOM: i32 = 512;
+
+/// `<eos>` and `<end_of_turn>`.
+global ENDS: List<i32> = [1, 106];
+
+/// An answer so far.
+export struct Answer {
+    pub text: String,
+    pub tokens: i32,
+    pub done: bool,
+}
+
+affine struct Chat {
+    on: WebGpuBackend,
+    model: gemma::Model<WebGpuBackend>,
+    cache: gemma::Cache<WebGpuBackend>,
+    /// How many tokens the cache holds.
+    seen: i32,
+    answer: List<i32>,
+    done: bool,
+}
+
+impl Chat {
+    /// Takes `tokens` into the answer, up to the one that ends it.
+    fn take(&mut self, tokens: &List<i32>) -> Answer {
+        for let token of *tokens {
+            if ENDS.contains(&token) {
+                self.done = true;
+                break;
+            }
+            self.answer.push(token);
+        }
+        if self.answer.len() > ROOM {
+            self.done = true;
+        }
+        return Answer {
+            text: Tokenizer::decode(&self.answer),
+            tokens: self.answer.len(),
+            done: self.done,
+        };
+    }
+}
+
+global mut CHAT: Option<Chat> = null;
+
+fn chat() -> &mut Chat {
+    let Some(it) = &mut CHAT else {
+        panic("the page called the model before `load`");
+    };
+    return it;
+}
+
+/// Loads the weights, the file `model.json` names, onto the device.
+export async fn load(
+    weights: ByteList,
+) -> Result<(), String> with (Responder, Webgpu, Gpu, GpuAdapter, GpuDevice, GpuQueue, GpuCommandEncoder, GpuCommandBuffer, GpuBuffer, GpuBindGroupLayout, GpuBindGroup, GpuShaderModule, GpuComputePipeline, GpuComputePassEncoder, GpuSupportedFeatures, GpuSupportedLimits, RecordOptionGpuSize64) {
+    task return loaded(weights);
+}
+
+fn loaded(
+    weights: ByteList,
+) -> Result<(), String> with (Responder, Webgpu, Gpu, GpuAdapter, GpuDevice, GpuQueue, GpuCommandEncoder, GpuCommandBuffer, GpuBuffer, GpuBindGroupLayout, GpuBindGroup, GpuShaderModule, GpuComputePipeline, GpuComputePassEncoder, GpuSupportedFeatures, GpuSupportedLimits, RecordOptionGpuSize64) {
+    let Some(mut on) = WebGpuBackend::new() else {
+        return Err("the browser offers no WebGPU device");
+    };
+    let files = { "model_q4.onnx_data": weights } as HashMap<String, ByteList>;
+    let model = gemma::Model::new(gemma::Params::load(&mut on, &files).map_err(|e| `${e}`)?);
+    let cache = gemma::Cache::empty(&mut on);
+    CHAT = Option::Some(Chat { on, model, cache, seen: 0, answer: [], done: true });
+    return Ok(());
+}
+
+/// Asks `question`, forgetting the one before it, and answers the first token.
+export async fn ask(
+    question: String,
+) -> Result<Answer, String> with (Responder, Webgpu, Gpu, GpuAdapter, GpuDevice, GpuQueue, GpuCommandEncoder, GpuCommandBuffer, GpuBuffer, GpuBindGroupLayout, GpuBindGroup, GpuShaderModule, GpuComputePipeline, GpuComputePassEncoder, GpuSupportedFeatures, GpuSupportedLimits, RecordOptionGpuSize64) {
+    task return asked(&question);
+}
+
+fn asked(
+    question: &String,
+) -> Result<Answer, String> with (Responder, Webgpu, Gpu, GpuAdapter, GpuDevice, GpuQueue, GpuCommandEncoder, GpuCommandBuffer, GpuBuffer, GpuBindGroupLayout, GpuBindGroup, GpuShaderModule, GpuComputePipeline, GpuComputePassEncoder, GpuSupportedFeatures, GpuSupportedLimits, RecordOptionGpuSize64) {
+    // The turns of Gemma's chat template.
+    let prompt = `<start_of_turn>user\n${*question}<end_of_turn>\n<start_of_turn>model\n`;
+    let ids = Tokenizer::encode(&prompt);
+    let longest = i32::min(gemma::CosCacheLocal0::EXTENT, gemma::CosCacheGlobal0::EXTENT) - ROOM;
+    if ids.len() > longest {
+        return Err(`the question is ${ids.len()} tokens, and must be at most ${longest}`);
+    }
+    let it = chat();
+    it.answer = [];
+    it.done = false;
+    let passed = gemma::compute(
+        &mut it.on,
+        &token_ids(ids.into_iter().map(|id| id as i64).collect()),
+        &mask_of(ids.len()),
+        &gemma::Cache::empty(&mut it.on),
+        ROOM,
+        &mut it.model,
+    );
+    it.cache = passed.cache;
+    it.seen = ids.len();
+    let first = Sampling {}.first_tokens(&passed.logits, ids.len() as i64)[0];
+    return Ok(it.take(&[first as i32]));
+}
+
+/// The answer with up to `STEP` more tokens. It must not be done.
+export async fn more() -> Answer with (Responder, Webgpu, Gpu, GpuAdapter, GpuDevice, GpuQueue, GpuCommandEncoder, GpuCommandBuffer, GpuBuffer, GpuBindGroupLayout, GpuBindGroup, GpuShaderModule, GpuComputePipeline, GpuComputePassEncoder, GpuSupportedFeatures, GpuSupportedLimits, RecordOptionGpuSize64) {
+    let it = chat();
+    assert !it.done, "the answer goes on";
+    let last = it.answer[it.answer.len() - 1] as i64;
+    let decoded = gemma::decode(
+        &mut it.on,
+        &token_ids([last]),
+        &mask_of(it.seen + 1),
+        &it.cache,
+        STEP,
+        &Sampling {},
+        &mut it.model,
+    );
+    it.cache = decoded.cache;
+    it.seen += STEP;
+    task return it.take(&decoded.tokens.data.into_iter().map(|id| id as i32).collect());
+}
+
+fn token_ids(data: List<i64>) -> Tensor<i64, [gemma::BatchSize, gemma::SequenceLength]> {
+    return Tensor {
+        data,
+        extents: [gemma::BatchSize::EXTENT, data.len()],
+    };
+}
+
+/// A mask of `length` positions, all of them read.
+fn mask_of(length: i32) -> Tensor<i64, [gemma::BatchSize, gemma::TotalSequenceLength]> {
+    return Tensor {
+        data: List::<i64>::filled(length, 1),
+        extents: [gemma::BatchSize::EXTENT, length],
+    };
+}

@@ -2,10 +2,10 @@
 
 Notes for AI agents working on this repository.
 
-The site is a landing page (`index.html` and `assets/`) plus four generated
+The site is a landing page (`index.html` and `assets/`) plus five generated
 parts: the blog and the Wado docs, both from Sheaf, the playground, and the
-GPT-2 page. Sheaf also bakes the landing page's snippets. One deploy publishes
-them all.
+GPT-2 and Gemma pages. Sheaf also bakes the landing page's snippets. One deploy
+publishes them all.
 
 ## Rules
 
@@ -230,8 +230,10 @@ loads. The workflows cache that download. The weights are never hosted here:
 655 MB is more than Pages and LFS serve comfortably.
 
 This repository holds the page (`gpt2/index.html`, `gpt2/app.js`,
-`gpt2/worker.js`) and the component's package (`gpt2/wado.toml`,
-`gpt2/gpt2web.wado`), a thin export layer over upstream's `model.wado`. The
+`gpt2/worker.js`, and what it shares with the Gemma page in
+`assets/model-page.js`, `assets/model-page.css` and `assets/model-worker.js`)
+and the component's package (`gpt2/wado.toml`, `gpt2/gpt2web.wado`), a thin
+export layer over upstream's `model.wado`. The
 model and its tokenizer live upstream. The component imports them, and Loam,
 from `.tmp/wado-release`, the checkout of the tag the pinned CLI was released
 from, since a generated model builds only with the compiler it was written for.
@@ -245,17 +247,36 @@ mise run gpt2-build
 mise run serve              # → http://localhost:8000/gpt2/
 ```
 
+## Gemma
+
+`/gemma3/` runs Gemma 3 (270M, instruction-tuned) on the reader's GPU: Loam's
+WebGPU backend, on the playground runtime's `wasi:webgpu`. It needs JSPI and
+WebGPU, and works as the GPT-2 page does but for these:
+
+- `gemma3/gemma3web.wado` imports the tokenizer and the 4-bit graph from Hugging
+  Face itself, at a pinned revision, since upstream's example has them in two
+  files.
+- The weights are the graph's external data (323 MB), a file the build never
+  reads. `gemma3/model.json` pins it and is written by hand, so a new revision
+  changes it together with the two imports.
+- An answer comes 8 tokens at a time, since reading back from the GPU once per
+  token would slow it down.
+
+The page carries the notice the Gemma Terms of Use ask for, and links the terms.
+
+Local dev is as for GPT-2, with `mise run gemma3-build`.
+
 ## Deployment
 
 `.github/workflows/deploy.yml` builds every part and publishes the site to
 GitHub Pages: the landing page at the root, then `/blog/`, `/docs/`,
-`/playground/`, `/gpt2/`, and `llms.txt` at the root. It runs on a push to
-`main`, on a manual dispatch, and on the `deploy` repository dispatch that a
-wado release sends.
+`/playground/`, `/gpt2/`, `/gemma3/`, and `llms.txt` at the root. It runs on a
+push to `main`, on a manual dispatch, and on the `deploy` repository dispatch
+that a wado release sends.
 
-On pull requests, `ci.yml` tests and builds Sheaf and builds the GPT-2
-component, so a component that no longer compiles fails there rather than in
-the deploy. `playground-ci.yml` builds the playground and runs
+On pull requests, `ci.yml` tests and builds Sheaf and builds the GPT-2 and
+Gemma components, so a component that no longer compiles fails there rather
+than in the deploy. `playground-ci.yml` builds the playground and runs
 `playground/test-lsp-monaco.mjs`, then `playground/test-e2e.mjs` in Chrome, on
 pull requests and `claude/**` pushes that touch it.
 

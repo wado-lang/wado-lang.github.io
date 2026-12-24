@@ -156,9 +156,17 @@ printf '{ "url": "%s", "sha256": "%s", "bytes": %s }\\n' "$URL" "$SHA256" "$BYTE
 cat model.json
 """
 
+[tasks.gemma3-build]
+depends = ["fetch-wado-release"]
+description = "Build the Gemma page's component"
+dir = "gemma3"
+# V8 does not implement the wide-arithmetic proposal yet. The GPU does the
+# model's arithmetic, so a higher level would mostly lengthen the build.
+run = "wado build --lib -O1 -f no-wide-arithmetic -o gemma3web.wasm"
+
 [tasks.clean]
-description = "Remove the shallow clones under .tmp, the generated _site, and the playground and GPT-2 build outputs"
-run = "rm -rf .tmp _site playground/runtime playground/node_modules playground/app.js playground/app.css playground/landing.js playground/landing.css playground/editor.worker.js playground/*.ttf gpt2/build gpt2/gpt2web.wasm gpt2/model.json"
+description = "Remove the shallow clones under .tmp, the generated _site, and the playground, GPT-2 and Gemma build outputs"
+run = "rm -rf .tmp _site playground/runtime playground/node_modules playground/app.js playground/app.css playground/landing.js playground/landing.css playground/editor.worker.js playground/*.ttf gpt2/build gpt2/gpt2web.wasm gpt2/model.json gemma3/build gemma3/gemma3web.wasm"
 
 [tasks.serve]
 description = "Serve the landing page on http://localhost:8000"

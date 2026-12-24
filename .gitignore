@@ -24,6 +24,10 @@
 /gpt2/gpt2web.wasm
 /gpt2/model.json
 
+# Gemma page build outputs (`mise run gemma3-build`).
+/gemma3/build/
+/gemma3/gemma3web.wasm
+
 # Artifacts left behind by the "Try It in 60 Seconds" quickstart when run at
 # the repo root (download, extracted dir, and the hello program). The checksum
 # list is piped from stdin, so it never touches disk.

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gemma 3 in Wado</title>
+<meta name="description" content="Gemma 3 (270M) compiled from its ONNX graph by Loam, running on your GPU in the browser as a Wado WebAssembly component." />
+<link rel="icon" type="image/png" href="/assets/wado-512.png" />
+<link rel="apple-touch-icon" href="/assets/wado-512.png" />
+<script type="module" src="/assets/analytics.js"></script>
+<link rel="stylesheet" href="/assets/model-page.css" />
+</head>
+<body>
+<header class="topnav">
+  <div class="inner">
+    <a class="brand" href="/" aria-label="Wado home">
+      <img src="/assets/wado-512.png" alt="" />
+      <span class="brand-name">Wado</span>
+      <span class="page-name">Gemma 3</span>
+    </a>
+    <nav>
+      <a href="/playground/">Playground</a>
+      <a href="/docs/">Docs</a>
+      <a href="https://github.com/wado-lang/wado">Repository</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <h1>Gemma 3 in Wado</h1>
+  <p>
+    Gemma 3 (270M, instruction-tuned) answers a question on your own GPU,
+    entirely in your browser.
+    <a href="https://github.com/wado-lang/wado/tree/main/package-loam">Loam</a>
+    compiled its ONNX graph into Wado, whose WebAssembly component drives the
+    GPU through <code>wasi:webgpu</code>. The same model runs from the command
+    line as
+    <a href="https://github.com/wado-lang/wado/tree/main/package-loam/example/gemma3-270m"><code>package-loam/example/gemma3-270m</code></a>.
+  </p>
+  <p>
+    The 4-bit weights are in <code>onnx/model_q4.onnx_data</code> of
+    <a href="https://huggingface.co/onnx-community/gemma-3-270m-it-ONNX">onnx-community/gemma-3-270m-it-ONNX</a>,
+    fetched from Hugging Face when you ask for them. The page needs Chrome or
+    Chromium 137+ with WebGPU.
+  </p>
+  <p>
+    It is a small model: expect fluent answers, and wrong facts among them. Each
+    question starts a new conversation.
+  </p>
+  <div class="banner" id="banner" hidden>
+    This page needs a browser with JSPI and WebGPU: Chrome or Chromium 137+, on
+    a device whose GPU it can use.
+  </div>
+
+  <section>
+    <div class="row">
+      <button id="load" type="button">Download the model</button>
+    </div>
+    <progress id="progress" max="1" value="0" hidden></progress>
+    <div class="status" id="load-status"></div>
+  </section>
+
+  <section>
+    <textarea id="prompt" aria-label="Question">Why is the sky blue?</textarea>
+    <div class="row">
+      <button id="generate" type="button" disabled>Ask</button>
+      <button id="stop" type="button" class="secondary" disabled>Stop</button>
+    </div>
+    <div class="status" id="gen-status"></div>
+    <pre id="output"></pre>
+  </section>
+
+  <section>
+    <p>
+      Gemma is provided under and subject to the Gemma Terms of Use found at
+      <a href="https://gemma.ai/resources/terms/">gemma.ai/resources/terms</a>.
+      By downloading the model you agree to them, the
+      <a href="https://gemma.ai/resources/prohibited_use_policy">Prohibited Use Policy</a>
+      included.
+    </p>
+  </section>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
