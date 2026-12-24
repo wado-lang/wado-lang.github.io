@@ -3,19 +3,21 @@
     "title": "Hello, Wado!",
     "date": "2026-07-11",
     "author": "FUJI Goro",
-    "description": "Wado is a statically-typed, GC'd language built for one platform: WebAssembly's Component Model and WASI 0.3. A first look at what that means — and where the stack still falls short.",
+    "description": "Wado is a statically typed, garbage-collected language for one platform: WebAssembly's Component Model and WASI 0.3. This post covers what that platform is, what it still lacks, and how it shaped the language.",
     "tags": [],
     "index": true
 }
 ---
 
-Welcome to the Wado blog. Wado is a statically-typed, garbage-collected
-language with the comforts you'd expect — generics, traits, exhaustive pattern
-matching. But it targets exactly one platform: WebAssembly's Component Model
-and WASI 0.3. That constraint shapes everything, and it's what this first post
-is about.
+Wado is a statically typed, garbage-collected programming language. It has what
+you would expect of a modern language: generics, traits, and exhaustive pattern
+matching. What is unusual is that it targets only one platform, WebAssembly's
+Component Model and WASI 0.3.
 
-Let's start with the traditional greeting:
+In the first half of this post, I explain what that platform is, including its
+weaknesses. In the second half, I look at how it shaped the language.
+
+Here is "Hello, world!" in Wado:
 
 ```wado
 use { println, Stdout } from "core:cli";
@@ -25,97 +27,110 @@ export fn run() with Stdout {
 }
 ```
 
-Nothing surprising — except `with Stdout`. Printing a line has to be *declared
-in the type*? Hold that thought; we'll come back to it.
+Most of this should look familiar, except for `with Stdout`. In Wado, a function
+that prints a line has to say so in its type. Why is that? The answer comes from
+the platform, so let me start there.
 
-## Built for the Component Model and WASI 0.3
+## What are the Component Model and WASI 0.3?
 
-Everyone knows WebAssembly: a fast, sandboxed compilation target. But core Wasm
-is spartan — numbers, linear memory, functions, and nothing else. No strings,
-no records, no lists. Two modules in different languages have no standard way
-to pass a string, let alone a list of structs; for years we papered over this
-with ad-hoc conventions on raw memory.
+WebAssembly (Wasm) is well known as a fast, sandboxed compilation target. But
+core Wasm is quite minimal. It has numbers, linear memory and functions, and
+that is about all: no strings, no records, no lists. So two modules written in
+different languages have no standard way to pass a string, let alone a list of
+structs. For years, we got by with ad-hoc conventions on raw memory.
 
-The Component Model (CM) fixes that: a language-neutral type system on top of
-Wasm — `string`, `list`, `record`, `variant`, `enum`, `flags`, `resource` — so
-components compose across languages through real, typed interfaces.
+The Component Model (CM) solves this. It is a language-neutral type system on top
+of Wasm, with types such as `string`, `list`, `record`, `variant`, `enum`,
+`flags` and `resource`. A _component_ is a unit of Wasm behind an interface
+written in those types, and components can be combined whatever language each was
+written in.
 
-Picture it as *nanoservices*. Microservices are language-independent units
-talking over a standardized protocol; the Component Model is the same idea, but
-the boundary is a Wasm call instead of a network hop, at a far finer grain. A
-component is a sealed unit behind a typed interface — wired up the same way in a
-browser or on a server.
+You can think of components as _nanoservices_. Microservices are
+language-independent units that talk over a standard protocol. The Component Model
+is the same idea at a much finer grain, where the boundary is a Wasm call instead
+of a network hop. And the way you connect components doesn't depend on whether
+they run in a browser or on a server.
 
-WASI 0.3 is the standard library written in that vocabulary — filesystems,
-sockets, HTTP, clocks, each a Component Model interface — with first-class
-async, built on futures and streams, as its headline feature.
+WASI 0.3 is, in other words, the standard library written in those types:
+filesystems, sockets, HTTP, clocks and so on, each as a Component Model
+interface. Its main feature is first-class async, built on futures and streams.
 
-It's a genuinely exciting stack. It is not, however, magic.
+## The platform has weaknesses, too
 
-*The ABI has a cost.* Far cheaper than JSON, but crossing a component boundary
-still marshals values in and out. Carve a trivial piece of logic into its own
-component and the boundary can cost more than the logic — the same trap core
-Wasm had, one level up. Composition is a tool, not a free lunch.
+I think this is a really exciting stack. That said, it has some weaknesses today.
 
-*It isn't in browsers yet.* The CM is still a draft, so that's fair — but "runs
-everywhere" carries an asterisk today.
+- **Crossing a component boundary has a cost.** It is far cheaper than JSON, but
+  values still have to be converted on the way in and out. If you make a component
+  out of a very small piece of logic, the boundary can cost more than the logic.
+  Core Wasm had the same problem, one level down.
+- **Browsers don't support it yet.** The Component Model is still a draft, so this
+  is understandable. Still, we can't simply say that it "runs everywhere" today.
+- **The async ABI of WASI 0.3 is complicated.** It is powerful, but heavy, and the
+  overhead grows with the complexity. It reminds me a little of the second-system
+  syndrome.
 
-*WASI 0.3's async ABI is complicated.* Powerful, but heavy, with overhead
-proportional to the complexity — a faint whiff of second-system syndrome.
+I knew all this, and still chose the platform for Wado. The usual way to support
+Wasm is to add it as one backend among many, and then generate glue code to reach
+the Component Model. I think a language designed for the Component Model from the
+start can get there far more directly.
 
-So: a wonderful foundation with real drawbacks. Wado bet on it anyway, with
-eyes open. The wager: design a language to *fit this shape* from the start —
-rather than bolting Wasm on as one backend among many and generating glue to
-reach the CM — and you get onto this future far more directly. Wado's type
-system *is* the CM's: the split into `variant` (sum types with payloads),
-`enum` (bare discriminants), and `flags` (bitsets) exists because those are the
-CM's type kinds. Wado didn't inherit that three-way split from Rust; it grew it
-to match the platform.
+Wado's type system shows what this means. It has three separate kinds of type
+where Rust has only `enum`: `variant` for a sum type with payloads, `enum` for
+cases without payloads, and `flags` for a set of bits. That is because the
+Component Model has those three.
 
-## The reveal
+## So what is `with Stdout`?
 
-Which brings us back to `with Stdout`.
+`Stdout` is not something Wado invented. It is the standard output interface of
+`wasi:cli`, a part of WASI.
 
-`Stdout` isn't a Wado invention — it's `wasi:cli`'s standard-output interface,
-straight from WASI. Here's the decision that fuses language to platform:
-**Wado models every WASI interface and resource as an effect.** Printing
-touches the outside world, so it surfaces in the type, exactly like any other
-effect. Effects aren't a functional-programming flourish grafted on; they *are*
-how the WASI surface appears in Wado's type system. The platform's boundaries
-and the language's effects are the same thing.
+In Wado, **every WASI interface and resource is an effect**, and a function's
+effects are part of its type. Printing a line touches the outside world, so a
+function that prints has `with Stdout`.
+
+Effects are known as a feature of functional programming, but that is not why Wado
+has them. They are how WASI appears in Wado's type system. In other words, the
+boundary of the platform and the effects of the language are the same thing.
 
 ## No borrow checker, just GC
 
-Wado is not Rust, even if it rhymes. No lifetimes, no borrow checker, no
-ownership, no `unsafe`, no macros — memory is the Wasm garbage collector's job.
-Values have value semantics: assigning or passing deep-copies, and only
-references (`&T`, `&mut T`) share. A calmer model — you reason about what your
-code *means*, not who owns what.
+Wado's syntax looks a lot like Rust's, but Wado is not Rust. It has no lifetimes,
+no borrow checker, no ownership, no `unsafe` and no macros. Memory is managed by
+Wasm's garbage collector.
 
-The obvious worry is performance: GC plus copy-on-assign sounds slow. In
-practice, aggressive optimization claws most of it back — some Wado programs
-run about as fast as Rust, some meaningfully slower, but rarely the disaster it
-sounds like. And the Wasm it emits is *small*, often dramatically smaller than
-the equivalent Rust binary — which matters when your modules are nanoservices
-you compose and ship. (A whole benchmark post hides in that sentence. Another
-day.)
+Instead, Wado has value semantics. Assigning a value or passing it to a function
+makes a deep copy, and only references (`&T` and `&mut T`) share. So you can think
+about what your code means, without thinking about who owns what.
 
-## There's more
+Isn't that slow, with a GC and a copy on every assignment? It does sound slow, but
+the optimizer removes most of the cost. Some Wado programs run about as fast as
+Rust, and some are clearly slower, but it is rarely as bad as it sounds.
 
-Briefly, since this is a tour and not a manual: Wado has effect *handlers* (you
-can handle those effects, not just declare them), power-assert-style assertions
-that can't be disabled, exhaustive pattern matching via `match`, `if let`, and
-a `matches` operator, and template strings with typed formatting. The
-[language specification](/docs/spec-overview.html) has the full story.
+On the other hand, the Wasm that Wado generates is small, often far smaller than
+what Rust generates for the same program. This matters when you ship many small
+components and combine them. The benchmarks deserve a post of their own, so I
+leave the details for another day.
 
-## This blog runs on Wado
+## Other features
 
-One last thing: this blog is generated by Wado. The static site generator
-behind it, *Sheaf*, is a Wado program, and this page was rendered by *Marl*,
-Wado's own Markdown processor. No server, no database — Markdown in, HTML out,
-Wado from front matter to footer.
+This post is not a manual, so I only list a few more features here:
 
-Bootstrapping a blog in your own language is a small thing. But it's the kind
-of small thing that only works if the language does.
+- effect _handlers_, which let you handle an effect as well as declare it
+- assertions in the style of power-assert, which can't be disabled
+- exhaustive pattern matching with `match`, plus `if let` and a `matches` operator
+- template strings with typed formatting
 
-Hello, Wado. More soon.
+The [language specification](/docs/spec-overview.html) covers all of them.
+
+## Summary
+
+Wado is a language designed for the Component Model and WASI 0.3 from the start.
+The platform still has weaknesses, but it is also where a good part of the
+language comes from, such as the three kinds of type and the effects.
+
+By the way, this blog is made with Wado as well. _Sheaf_, the static site
+generator, is a Wado program, and _Marl_, the Markdown processor it uses, is
+written in Wado too. There is no server and no database: it reads Markdown and
+writes HTML. It is a small thing, but it only works if the language does.
+
+There is more to write about, so I'll be back soon.
