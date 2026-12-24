@@ -4,6 +4,7 @@ trait Query with () {
     fn to_query(&self) -> String;
 }
 
+// #region
 impl<T: ReflectStruct<FieldTypes = [..F]>, ..F: Display> Query for T {
     fn to_query(&self) -> String {
         let mut pairs: List<String> = [];
@@ -24,3 +25,4 @@ export fn run() with Stdout {
     let search = Search { word: "tea", page: 2, exact: true };
     println(search.to_query());
 }
+// #endregion

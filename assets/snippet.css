@@ -16,6 +16,8 @@
    pixels and spaces a hint as it does, so they are set in its terms. */
 .lsp-snippet .lsp-code { margin: 1.1rem 0 0; font-size: 15px; line-height: 24px; }
 .lsp-snippet .lsp-code code { font-size: inherit; }
+/* The lines outside a program's window, until the reader asks for all of it. */
+.lsp-snippet:not(.whole) .lsp-hidden { display: none; }
 .lsp-inlay {
   font-size: 12px;
   line-height: 1; /* inside the code's line box, as Monaco keeps it */
@@ -66,6 +68,11 @@
 }
 .lsp-run .run-btn { color: var(--paper); background: var(--accent); border-color: var(--accent); }
 .lsp-run button:disabled { opacity: 0.5; cursor: default; }
+/* Beside a third button a phone leaves the status no room, so it takes a line. */
+@media (max-width: 480px) {
+  .lsp-run:has(.all-btn) { flex-wrap: wrap; }
+  .lsp-run .all-btn ~ .lsp-status { flex-basis: 100%; }
+}
 .lsp-status { color: var(--ink-faint); font-size: 0.85rem; flex: 1; min-width: 0; }
 /* Progress, not prose: one line, cut short, so a long phase moves nothing.
    Everything else in the status is read, and shown whole. */

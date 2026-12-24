@@ -88,8 +88,29 @@ export fn run() {}
 
 It becomes a snippet as on the [landing page](#landing-page), checked and run by
 the build, so it must be a complete program: a fragment stays a plain block. The
-browser serves neither `wasi:http` nor files. The post's Markdown copy keeps the
-block as written.
+browser serves neither `wasi:http` nor files.
+
+To show a part of the program, put the part between `// #region` and
+`// #endregion`, each on a line of its own:
+
+```wado
+use { println, Stdout } from "core:cli";
+
+// #region
+fn double(n: i32) -> i32 {
+    return n * 2;
+}
+// #endregion
+
+export fn run() with Stdout {
+    println(`${double(21)}`);
+}
+```
+
+The page shows that window, and a "Show all" button brings the rest out. An
+edit that breaks a line outside the window does too. Run always runs the whole
+program. A program has one region at most, and its two lines are no part of the
+program. The post's Markdown copy holds the whole program as a plain block.
 
 ### Docs
 
@@ -162,6 +183,8 @@ the page fetches nothing of the toolchain, and a failed load of the runner
 leaves the snippet baked. The playground's e2e test drives it and holds the two
 views to one look. The live snippets share one language server, which holds a
 document for each.
+
+A snippet may show a window of its program, marked as in a [post](#posts).
 
 `assets/snippet.css` and `assets/snippet.js` are the snippet's look and its
 script, shared with the posts that hold one.

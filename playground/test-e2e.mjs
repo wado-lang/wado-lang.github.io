@@ -219,6 +219,7 @@ try {
         const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) {
           const parent = walker.currentNode.parentElement;
+          if (!parent.checkVisibility()) continue; // outside the program's window
           const s = getComputedStyle(parent);
           const hint = parent.closest(".lsp-inlay, [class*=dyn-rule]") ? " hint" : "";
           const face = `${s.fontSize} ${s.color}${Number(s.fontWeight) >= 600 ? " bold" : ""}${s.fontStyle === "italic" ? " italic" : ""}${hint}`;
@@ -402,6 +403,17 @@ try {
       }),
     Object.entries(PRINTS).filter(([id]) => id !== "landing-contract"),
   );
+  const wraps = await narrow.evaluate(() =>
+    [...document.querySelectorAll(".lsp-snippet")]
+      .filter((snippet) => {
+        const status = snippet.querySelector(".lsp-status");
+        const whole = status.getBoundingClientRect().height;
+        status.textContent = "x";
+        return status.getBoundingClientRect().height !== whole;
+      })
+      .map((snippet) => snippet.id),
+  );
+  check("every landing status fits one line on the narrowest phone", wraps.length === 0, JSON.stringify(wraps));
   await narrow.close();
   check("every landing output fits its pane on the narrowest phone", grown.length === 0, JSON.stringify(grown));
 
@@ -486,6 +498,49 @@ try {
   await landing
     .waitForFunction(() => document.querySelector("#landing-match .stop-btn").disabled, null, { timeout: 60000 })
     .catch(() => {});
+
+  // A program's window: the button switches between it and the whole program,
+  // baked and live alike, and an error outside it brings the whole program out.
+  const WINDOWED = "#landing-template";
+  const textOf = (drawn) => drawn.map((d) => d[0]).join("");
+  // Monaco draws what changed on its next frame.
+  const switchWindow = async (page) => {
+    await page.click(`${WINDOWED} .all-btn`);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    return textOf(await looks(page, WINDOWED));
+  };
+  const reader = await browser.newPage();
+  await reader.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+  const bakedWindow = textOf(await looks(reader, WINDOWED));
+  const bakedAll = await switchWindow(reader);
+  const bakedLess = await switchWindow(reader);
+  await reader.close();
+  const liveAt = await layout(landing, WINDOWED);
+  const liveAll = await switchWindow(landing);
+  const liveLess = await switchWindow(landing);
+  check(
+    "a windowed snippet shows its window, and all of it when asked",
+    bakedWindow.startsWith("fnsql") && bakedAll.startsWith("use{println") && bakedAll.includes(bakedWindow) && bakedLess === bakedWindow,
+    `window=${bakedWindow.length} all=${bakedAll.length} less=${bakedLess.length} characters`,
+  );
+  check(
+    "a live windowed snippet does as the baked one",
+    liveAll === bakedAll && liveLess === bakedWindow && (await layout(landing, WINDOWED)) === liveAt,
+    `all=${liveAll.length} less=${liveLess.length} characters`,
+  );
+  // The window ends with `let query = …`, which the hidden rest reads.
+  await landing.locator(`${WINDOWED} .view-line`, { hasText: "query" }).click();
+  await landing.keyboard.press("End");
+  await landing.keyboard.press("Shift+Home");
+  await landing.keyboard.type("let other = 1;");
+  const opened = await landing
+    .waitForFunction((box) => document.querySelector(box).classList.contains("whole"), WINDOWED, { timeout: 20000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  const button = await landing.evaluate((box) => document.querySelector(`${box} .all-btn`).textContent, WINDOWED);
+  check("an error outside the window brings the whole program out", opened && button === "Show less", button);
 
   const eventsOf = (page) =>
     page.evaluate(() => (window.dataLayer ?? []).filter((e) => e[0] === "event").map((e) => [e[1], e[2]]));

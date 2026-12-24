@@ -4,6 +4,7 @@ interface Clock {
     fn now() -> i64;
 }
 
+// #region
 fn stamp(event: String) -> String with Clock {
     return `[${Clock::now()}] ${event}`;
 }
@@ -26,3 +27,4 @@ export fn run() with Stdout {
         println(stamp("close"));
     };
 }
+// #endregion

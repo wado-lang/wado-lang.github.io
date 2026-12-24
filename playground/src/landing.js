@@ -124,6 +124,43 @@ function geometryFromPage(pre, code) {
 }
 
 /**
+ * Hide the lines of `editor` outside `snippet`'s window whenever the page does:
+ * unless the snippet is `whole`, which its button switches. The window follows
+ * the reader's edits, and an error outside it brings the whole program out.
+ */
+function keepWindow(editor, snippet) {
+  if (!snippet.dataset.window) return;
+  const button = snippet.querySelector(".all-btn");
+  const model = editor.getModel();
+  const [first, last] = snippet.dataset.window.split("-").map(Number);
+  const tracked = editor.createDecorationsCollection([
+    { range: new monaco.Range(first, 1, last, model.getLineMaxColumn(last)), options: { description: "window" } },
+  ]);
+  const isWhole = () => snippet.classList.contains("whole");
+  const apply = () => {
+    const shown = tracked.getRange(0);
+    const outside = [];
+    if (shown.startLineNumber > 1) outside.push(new monaco.Range(1, 1, shown.startLineNumber - 1, 1));
+    if (shown.endLineNumber < model.getLineCount()) {
+      outside.push(new monaco.Range(shown.endLineNumber + 1, 1, model.getLineCount(), 1));
+    }
+    // Not in Monaco's published types: it is what folding hides lines with.
+    editor.setHiddenAreas(isWhole() ? [] : outside);
+  };
+  apply();
+  button.addEventListener("click", apply);
+  monaco.editor.onDidChangeMarkers((uris) => {
+    if (isWhole() || !uris.some((uri) => uri.toString() === model.uri.toString())) return;
+    const shown = tracked.getRange(0);
+    const outside = (m) => m.startLineNumber < shown.startLineNumber || m.startLineNumber > shown.endLineNumber;
+    const errors = monaco.editor
+      .getModelMarkers({ resource: model.uri })
+      .filter((m) => m.severity === monaco.MarkerSeverity.Error);
+    if (errors.some(outside)) button.click();
+  });
+}
+
+/**
  * Run `snippet`'s program, and replace its baked code with an editor on the
  * real language server once the server is up. The editor grows with its
  * content, so the page scrolls rather than the editor. A failed load of the
@@ -178,6 +215,7 @@ export async function goLive(snippet, { runButton, stopButton, statusEl, outputE
     host.style.height = `${editor.getContentHeight()}px`;
   };
   editor.onDidContentSizeChange(fit);
+  keepWindow(editor, snippet);
   fit();
   if (server) await bindWadoLsp(monaco, editor, server);
   else firstRun.then(() => setStatus("language server failed to start", "err"));

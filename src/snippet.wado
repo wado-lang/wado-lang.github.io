@@ -6,6 +6,7 @@ use { HashMap } from "core:collections";
 use { escape_text, escape_attr } from "./escape.wado";
 use { render } from "./markdown.wado";
 use { Position, InlayHint, Hover } from "./lsp.wado";
+use { Program, Window } from "./program.wado";
 
 /// A semantic token, its columns in UTF-16 code units as LSP counts them.
 pub struct Token {
@@ -58,7 +59,7 @@ pub fn hover_positions(tokens: &List<Token>) -> List<Position> {
 /// `stdout` is what the program prints, which its pane keeps room for.
 pub fn render_snippet(
     id: String,
-    source: &String,
+    program: &Program,
     tokens: &List<Token>,
     hints: &List<InlayHint>,
     hovers: &List<Option<Hover>>,
@@ -85,24 +86,48 @@ pub fn render_snippet(
         };
         tip_ids[at_key(p.line, p.character)] = tip_id;
     }
-    let mut code = "";
-    for let [n, line] of source.trim_suffix("\n").split("\n").enumerate() {
-        if n > 0 {
-            code.push_str("\n");
-        }
-        code.push_str(render_line(n, &line.to_string(), tokens, hints, &tip_ids));
+    let mut lines: List<String> = [];
+    for let [n, line] of program.source.trim_suffix("\n").split("\n").enumerate() {
+        lines.push(render_line(n, &line.to_string(), tokens, hints, &tip_ids));
     }
-    return `<div class="lsp-snippet" id="${escape_attr(id)}"><pre class="lsp-code"><code>${code}</code></pre>${tips.join(
+    let window = program.window.unwrap_or(Window { first: 0, last: lines.len() - 1 });
+    let mut before = "";
+    let mut shown = "";
+    let mut after = "";
+    for let [n, line] of lines.into_iter().enumerate() {
+        if n < window.first {
+            before.push_str(`${line}\n`);
+        } else if n > window.last {
+            after.push_str(`\n${line}`);
+        } else {
+            shown.push_str(if n > window.first { `\n${line}` } else { line });
+        }
+    }
+    let code = `${hidden(before)}${shown}${hidden(after)}`;
+    let windowed = program.window matches { Some(_) };
+    // The live editor hides the same lines, which it counts from 1.
+    let attr = if windowed { ` data-window="${window.first + 1}-${window.last + 1}"` } else { "" };
+    return `<div class="lsp-snippet" id="${escape_attr(id)}"${attr}><pre class="lsp-code"><code>${code}</code></pre>${tips.join(
         "",
-    )}${run_panel(stdout)}</div>`;
+    )}${run_panel(stdout, windowed)}</div>`;
+}
+
+/// Code outside the window: in the page, and drawn once the reader asks for all.
+fn hidden(code: String) -> String {
+    return if code.is_empty() { "" } else { `<span class="lsp-hidden">${code}</span>` };
 }
 
 /// What makes a snippet live: the page's script turns it into an editor on the
 /// real language server when Run is pressed, and shows the program's output.
 /// Every part is laid out from the start, so pressing Run moves nothing.
-fn run_panel(stdout: &String) -> String {
+fn run_panel(stdout: &String, windowed: bool) -> String {
     let lines = stdout.trim_suffix("\n").split("\n").count();
-    return `<div class="lsp-run"><button type="button" class="run-btn">Run</button><button type="button" class="stop-btn" disabled>Stop</button><span class="lsp-status">Run here in your browser.</span></div><pre class="lsp-output" style="--lines: ${lines}"><span class="dim">Its output shows here.</span></pre>`;
+    let all = if windowed {
+        `<button type="button" class="all-btn" aria-expanded="false">Show all</button>`;
+    } else {
+        "";
+    };
+    return `<div class="lsp-run"><button type="button" class="run-btn">Run</button><button type="button" class="stop-btn" disabled>Stop</button>${all}<span class="lsp-status">Run here in your browser.</span></div><pre class="lsp-output" style="--lines: ${lines}"><span class="dim">Its output shows here.</span></pre>`;
 }
 
 fn at_key(line: i32, character: i32) -> String {

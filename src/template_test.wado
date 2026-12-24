@@ -1,6 +1,7 @@
 use { render_page, render_index, render_docs_index } from "./template.wado";
 use { build_doc } from "./doc.wado";
 use { Post } from "./post.wado";
+use { Program } from "./program.wado";
 use { post } from "./fixture.wado";
 
 test "render_page emits a full page and escapes the title" {
@@ -44,7 +45,9 @@ test "render_page loads the snippet's files only for a post that runs a program"
     assert !render_page(&plain).contains("/assets/snippet.");
     let html = render_page(&Post {
         ..plain,
-        programs: ["export fn run() {}"],
+        programs: [
+            Program { source: "export fn run() {}", window: null },
+        ],
     });
     assert html.contains("<link rel=\"stylesheet\" href=\"/assets/snippet.css\" />");
     assert html.contains("<script type=\"module\" src=\"/assets/snippet.js\"></script>");

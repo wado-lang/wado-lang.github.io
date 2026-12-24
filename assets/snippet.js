@@ -1,5 +1,5 @@
-// The snippets Sheaf bakes into the landing page and the posts: hover tips, and
-// Run, which makes a snippet live.
+// The snippets Sheaf bakes into the landing page and the posts: hover tips, the
+// lines outside a program's window, and Run, which makes a snippet live.
 
 // A baked snippet's hover tip: shown under the name the pointer or focus is on.
 let shown = null;
@@ -23,6 +23,16 @@ for (const name of document.querySelectorAll(".lsp-hover")) {
   name.addEventListener("focus", () => show(name));
   name.addEventListener("mouseleave", hide);
   name.addEventListener("blur", hide);
+}
+
+// `whole` on the snippet says that all of its program shows. The live editor
+// reads it on the same click, after this.
+for (const button of document.querySelectorAll(".lsp-snippet .all-btn")) {
+  button.addEventListener("click", () => {
+    const whole = button.closest(".lsp-snippet").classList.toggle("whole");
+    button.textContent = whole ? "Show less" : "Show all";
+    button.setAttribute("aria-expanded", String(whole));
+  });
 }
 
 // Run loads the playground's toolchain, which runs the snippet and turns it

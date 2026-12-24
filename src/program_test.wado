@@ -1,24 +1,31 @@
-use { extract_programs, fill_marks } from "./program.wado";
+use { extract_programs, fill_marks, Program, Window } from "./program.wado";
 
 global PROGRAM: String = "export fn run() {\n}\n";
 
 test "extract_programs takes the marked block and leaves its place" {
     let source = `Before.\n\n<!-- playground -->\n\`\`\`wado\n${PROGRAM}\`\`\`\n\n\`\`\`wado\nlet x = 1;\n\`\`\``;
     let post = extract_programs(&source).unwrap();
-    assert post.programs == [PROGRAM];
-    assert post.markdown == "Before.\n\n<!-- lsp-snippet: 0 -->\n\n```wado\nlet x = 1;\n```";
+    assert post.programs == [
+        Program { source: PROGRAM, window: null },
+    ];
+    assert post.page == "Before.\n\n<!-- lsp-snippet: 0 -->\n\n```wado\nlet x = 1;\n```";
 }
 
 test "a blank line may part the mark from its block, as a formatter leaves it" {
     let source = `<!-- playground -->\n\n\`\`\`wado\n${PROGRAM}\`\`\``;
-    assert extract_programs(&source).unwrap().programs == [PROGRAM];
+    assert extract_programs(&source).unwrap().programs[0].source == PROGRAM;
+}
+
+test "the copy holds the whole program as a plain block" {
+    let source = "a\n\n<!-- playground -->\n\n```wado\nfn f() {}\n// #region\nfn g() {}\n// #endregion\n```\nb";
+    assert extract_programs(&source).unwrap().copy == "a\n\n```wado\nfn f() {}\nfn g() {}\n```\nb";
 }
 
 test "a mark shown as code marks nothing" {
     let source = "````markdown\n<!-- playground -->\n```\n````\ntext";
     let post = extract_programs(&source).unwrap();
     assert post.programs.is_empty();
-    assert post.markdown == source;
+    assert post.page == source && post.copy == source;
 }
 
 test "a mark without a closed wado block after it is an error" {
@@ -26,6 +33,31 @@ test "a mark without a closed wado block after it is an error" {
         assert extract_programs(&source).unwrap_err().contains("goes before a ```wado block");
     }
     assert extract_programs(&"<!-- playground -->\n```wado\nx").unwrap_err().contains("is not closed");
+}
+
+test "a program's window is what its region holds, and the marks leave the source" {
+    let program = Program::parse(&"a\n    // #region\nb\nc\n    // #endregion\nd\n").unwrap();
+    assert program.source == "a\nb\nc\nd\n";
+    assert program.window == Some(Window { first: 1, last: 2 });
+    assert Program::parse(&"a\n").unwrap().window == null;
+}
+
+test "written_line counts the marks back in" {
+    let program = Program::parse(&"a\n// #region\nb\nc\n// #endregion\nd").unwrap();
+    assert [
+        program.written_line(0),
+        program.written_line(1),
+        program.written_line(2),
+        program.written_line(3),
+    ] == [0, 2, 3, 5];
+}
+
+test "a program has one closed region that holds something, or none" {
+    assert Program::parse(&"// #region\na").unwrap_err().contains("is not closed");
+    assert Program::parse(&"a\n// #endregion").unwrap_err().contains("closes nothing");
+    assert Program::parse(&"// #region\n// #endregion").unwrap_err().contains("nothing between");
+    let two = "// #region\na\n// #endregion\n// #region\nb\n// #endregion";
+    assert Program::parse(&two).unwrap_err().contains("more than one");
 }
 
 test "fill_marks replaces each mark by its name" {

@@ -5,7 +5,7 @@ use { build, Post } from "./post.wado";
 use { build_doc, Doc } from "./doc.wado";
 use { build_site, build_docs, build_llms, SiteFile } from "./site.wado";
 use { check_links } from "./linkcheck.wado";
-use { fill_marks } from "./program.wado";
+use { fill_marks, Program } from "./program.wado";
 use { eval, EvalHost } from "core:eval";
 use { Command, Process, ProcessError } from "core:process";
 use lsp from "./lsp.wado";
@@ -112,7 +112,8 @@ fn bake_landing(page: String) -> Result<String, BuildError> with (Preopens, Proc
     return fill_marks(page, |path| {
         let source = fs::read_to_string(&path).map_err(|e| `${e}`)?;
         let id = path.trim_suffix(".wado").replace("/", "-");
-        return bake_snippet(id, &path, &source).map_err(|e| e as String);
+        let program = Program::parse(&source).map_err(|e| `${path}: ${e}`)?;
+        return bake_snippet(id, &path, &program).map_err(|e| e as String);
     }).map_err(|e| `${LANDING_PAGE}: ${e}`);
 }
 
@@ -130,19 +131,21 @@ fn bake_programs(post: &Post) -> Result<String, BuildError> with (Process, EvalH
 
 /// `name` says which snippet an error is about. The program is run here too, so
 /// one a reader could not run fails the build.
-fn bake_snippet(id: String, name: &String, source: &String) -> Result<String, BuildError> with (Process, EvalHost) {
+fn bake_snippet(id: String, name: &String, program: &Program) -> Result<String, BuildError> with (Process, EvalHost) {
+    let source = &program.source;
     let uri = `file:///snippet/${id}.wado`;
     let analysis = lsp::read_analysis(&ask_lsp(lsp::analysis_session(&uri, source))?)?;
     for let d of analysis.diagnostics {
         if d.severity == 1 {
-            return Result::Err(`${name}:${d.range.start.line + 1}:${d.range.start.character + 1}: ${d.message}`);
+            let at = program.written_line(d.range.start.line);
+            return Result::Err(`${name}:${at + 1}:${d.range.start.character + 1}: ${d.message}`);
         }
     }
     let ran = eval(*source).map_err(|e| `${name}: ${e}`)?;
     let tokens = decode_tokens(&analysis.tokens, &analysis.legend);
     let positions = hover_positions(&tokens);
     let hovers = lsp::read_hovers(&ask_lsp(lsp::hover_session(&uri, source, &positions))?, positions.len())?;
-    return Result::Ok(render_snippet(id, source, &tokens, &analysis.hints, &hovers, &ran.stdout));
+    return Result::Ok(render_snippet(id, program, &tokens, &analysis.hints, &hovers, &ran.stdout));
 }
 
 /// Run one session of `wado lsp`, the `wado` on `PATH`, and return what it
