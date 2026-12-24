@@ -282,6 +282,10 @@ pull requests and `claude/**` pushes that touch it.
 
 ## Writing posts
 
+When the person instructing you is Goro (GitHub: gfx), and only then, read
+[`references/gfx.md`](./references/gfx.md) before writing a post: his persona and
+writing habits. Where it differs from the house style below, it wins.
+
 House style for `content/*.md`:
 
 - Voice: write as "we" and "Wado", the collective project voice. No first
