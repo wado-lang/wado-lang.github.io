@@ -43,8 +43,8 @@ pub struct Model<affine Bk: Backend> {
 }
 ```
 
-There are three backends now: `Cpu`, `WebGpuBackend` and `PjrtBackend`. In other
-words, moving a model from one device to another changes one argument, not the
+There are three backends now: one for the CPU, one for WebGPU, and one for XLA,
+which is the way to a TPU. In other words, moving a model from one device to another changes one argument, not the
 model.
 
 Under that shared interface, WebGPU and a TPU need almost opposite things from a
