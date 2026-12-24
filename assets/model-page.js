@@ -1,4 +1,4 @@
-// What the model pages (/gpt2/, /gemma/) share: nothing loads until the reader
+// What the model pages (/gpt2/, /gemma3/) share: nothing loads until the reader
 // asks for the model, and then the page's `worker.js` does the downloading,
 // loading and generating off the main thread while this file reports it.
 

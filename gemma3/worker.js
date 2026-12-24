@@ -14,7 +14,7 @@ let api = null;
 serve({
   async load() {
     // The component transpiles while the model downloads.
-    const [component, weights] = await Promise.all([instantiate("gemmaweb"), download()]);
+    const [component, weights] = await Promise.all([instantiate("gemma3web"), download()]);
     postMessage({ type: "progress", stage: "load" });
     await component.load(weights);
     api = component;

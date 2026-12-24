@@ -53,7 +53,7 @@ jobs:
         run: mise run gpt2-build
 
       - name: Build the Gemma page
-        run: mise run gemma-build
+        run: mise run gemma3-build
 
       - name: Assemble the published site
         run: |
@@ -79,9 +79,9 @@ jobs:
           find playground -maxdepth 1 -name '*.ttf' -exec cp {} dist/playground/ \;
           cp -r playground/runtime dist/playground/runtime
           # The model pages import the playground runtime from /playground/.
-          mkdir -p dist/gpt2 dist/gemma
+          mkdir -p dist/gpt2 dist/gemma3
           cp gpt2/index.html gpt2/app.js gpt2/worker.js gpt2/gpt2web.wasm gpt2/model.json dist/gpt2/
-          cp gemma/index.html gemma/app.js gemma/worker.js gemma/gemmaweb.wasm gemma/model.json dist/gemma/
+          cp gemma3/index.html gemma3/app.js gemma3/worker.js gemma3/gemma3web.wasm gemma3/model.json dist/gemma3/
           touch dist/.nojekyll
 
       - name: Upload Pages artifact

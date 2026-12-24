@@ -55,7 +55,7 @@ jobs:
           mise trust
           mise run gpt2-build
 
-  gemma:
+  gemma3:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -69,4 +69,4 @@ jobs:
       - name: Build the Gemma page's component
         run: |
           mise trust
-          mise run gemma-build
+          mise run gemma3-build

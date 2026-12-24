@@ -1,4 +1,4 @@
-// What the workers of the model pages (/gpt2/, /gemma/) share: the component,
+// What the workers of the model pages (/gpt2/, /gemma3/) share: the component,
 // the download of its weights, and how a request that failed is reported.
 
 import { transpileToModule } from "/playground/runtime/playground.js";

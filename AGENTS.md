@@ -249,28 +249,28 @@ mise run serve              # → http://localhost:8000/gpt2/
 
 ## Gemma
 
-`/gemma/` runs Gemma 3 (270M, instruction-tuned) on the reader's GPU: Loam's
+`/gemma3/` runs Gemma 3 (270M, instruction-tuned) on the reader's GPU: Loam's
 WebGPU backend, on the playground runtime's `wasi:webgpu`. It needs JSPI and
 WebGPU, and works as the GPT-2 page does but for these:
 
-- `gemma/gemmaweb.wado` imports the tokenizer and the 4-bit graph from Hugging
+- `gemma3/gemma3web.wado` imports the tokenizer and the 4-bit graph from Hugging
   Face itself, at a pinned revision, since upstream's example has them in two
   files.
 - The weights are the graph's external data (323 MB), a file the build never
-  reads. `gemma/model.json` pins it and is written by hand, so a new revision
+  reads. `gemma3/model.json` pins it and is written by hand, so a new revision
   changes it together with the two imports.
 - An answer comes 8 tokens at a time, since reading back from the GPU once per
   token would slow it down.
 
 The page carries the notice the Gemma Terms of Use ask for, and links the terms.
 
-Local dev is as for GPT-2, with `mise run gemma-build`.
+Local dev is as for GPT-2, with `mise run gemma3-build`.
 
 ## Deployment
 
 `.github/workflows/deploy.yml` builds every part and publishes the site to
 GitHub Pages: the landing page at the root, then `/blog/`, `/docs/`,
-`/playground/`, `/gpt2/`, `/gemma/`, and `llms.txt` at the root. It runs on a
+`/playground/`, `/gpt2/`, `/gemma3/`, and `llms.txt` at the root. It runs on a
 push to `main`, on a manual dispatch, and on the `deploy` repository dispatch
 that a wado release sends.
 
