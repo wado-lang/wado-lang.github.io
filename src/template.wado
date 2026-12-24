@@ -22,6 +22,7 @@ struct PageMeta {
     published: String = "",
     author: String = "",
     noindex: bool = false,
+    has_snippet: bool = false,
 }
 
 /// The shared document head, up to and including the masthead inside `<main>`.
@@ -61,6 +62,10 @@ fn page_head(meta: &PageMeta) -> String {
     out.push_str(&"<style>\n");
     out.push_str(&STYLE);
     out.push_str(&"</style>\n");
+    if meta.has_snippet {
+        out.push_str(&`<link rel="stylesheet" href="/assets/snippet.css" />\n`);
+        out.push_str(&`<script type="module" src="/assets/snippet.js"></script>\n`);
+    }
     out.push_str(&"</head>\n<body>\n<main>\n");
     out.push_str(&masthead());
     return out;
@@ -110,6 +115,7 @@ pub fn render_page(post: &Post) -> String {
         published: post.date,
         author: post.author,
         noindex: !post.index,
+        has_snippet: !post.programs.is_empty(),
     };
     let mut out = page_head(&meta);
     out.push_str(&"<article>\n");

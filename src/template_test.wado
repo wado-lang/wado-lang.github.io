@@ -39,6 +39,17 @@ test "render_page adds a noindex meta for unlisted posts" {
     assert html.contains("<meta name=\"robots\" content=\"noindex, nofollow\" />");
 }
 
+test "render_page loads the snippet's files only for a post that runs a program" {
+    let plain = post("a", "A", "2026-07-05");
+    assert !render_page(&plain).contains("/assets/snippet.");
+    let html = render_page(&Post {
+        ..plain,
+        programs: ["export fn run() {}"],
+    });
+    assert html.contains("<link rel=\"stylesheet\" href=\"/assets/snippet.css\" />");
+    assert html.contains("<script type=\"module\" src=\"/assets/snippet.js\"></script>");
+}
+
 test "render_index lists published posts newest-first and omits unlisted" {
     let posts: List<Post> = [
         post("b", "B", "2026-02-01"),

@@ -19,7 +19,10 @@ weaknesses. In the second half, I look at how it shaped the language.
 
 Here is "Hello, world!" in Wado:
 
+<!-- playground -->
+
 ```wado
+#!/usr/bin/env wado run
 use { println, Stdout } from "core:cli";
 
 export fn run() with Stdout {

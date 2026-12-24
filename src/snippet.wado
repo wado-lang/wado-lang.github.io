@@ -55,12 +55,14 @@ pub fn hover_positions(tokens: &List<Token>) -> List<Position> {
 
 /// The HTML of a snippet. `id` names it within the page, so its tips' ids stay
 /// apart from another snippet's. `hovers[i]` answers `hover_positions(tokens)[i]`.
+/// `stdout` is what the program prints, which its pane keeps room for.
 pub fn render_snippet(
     id: String,
     source: &String,
     tokens: &List<Token>,
     hints: &List<InlayHint>,
     hovers: &List<Option<Hover>>,
+    stdout: &String,
 ) -> String {
     let positions = hover_positions(tokens);
     assert positions.len() == hovers.len(), "one hover answer per position asked";
@@ -92,13 +94,16 @@ pub fn render_snippet(
     }
     return `<div class="lsp-snippet" id="${escape_attr(id)}"><pre class="lsp-code"><code>${code}</code></pre>${tips.join(
         "",
-    )}${RUN_PANEL}</div>`;
+    )}${run_panel(stdout)}</div>`;
 }
 
 /// What makes a snippet live: the page's script turns it into an editor on the
 /// real language server when Run is pressed, and shows the program's output.
 /// Every part is laid out from the start, so pressing Run moves nothing.
-global RUN_PANEL: String = "<div class=\"lsp-run\"><button type=\"button\" class=\"run-btn\">Run</button><button type=\"button\" class=\"stop-btn\" disabled>Stop</button><span class=\"lsp-status\">Run here in your browser.</span></div><pre class=\"lsp-output\"><span class=\"dim\">Its output shows here.</span></pre>";
+fn run_panel(stdout: &String) -> String {
+    let lines = stdout.trim_suffix("\n").split("\n").count();
+    return `<div class="lsp-run"><button type="button" class="run-btn">Run</button><button type="button" class="stop-btn" disabled>Stop</button><span class="lsp-status">Run here in your browser.</span></div><pre class="lsp-output" style="--lines: ${lines}"><span class="dim">Its output shows here.</span></pre>`;
+}
 
 fn at_key(line: i32, character: i32) -> String {
     return `${line}:${character}`;

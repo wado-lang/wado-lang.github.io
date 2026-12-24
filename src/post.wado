@@ -2,6 +2,7 @@
 
 use { render } from "./markdown.wado";
 use { parse } from "./front_matter.wado";
+use { extract_programs } from "./program.wado";
 
 pub struct Post {
     pub slug: String,
@@ -10,12 +11,15 @@ pub struct Post {
     pub author: String,
     pub description: String,
     pub body_md: String,
+    /// Holds a snippet mark for each of `programs` until the build fills it in.
     pub body_html: String,
+    pub programs: List<String>,
     pub index: bool,
 }
 
 pub fn build(slug: String, source: &String) -> Result<Post, String> {
     let [fm, body] = parse(source)?;
+    let { markdown, programs } = extract_programs(&body)?;
     return Result::Ok(Post {
         slug,
         title: fm.title,
@@ -23,7 +27,8 @@ pub fn build(slug: String, source: &String) -> Result<Post, String> {
         author: fm.author,
         description: fm.description,
         body_md: body,
-        body_html: render(body),
+        body_html: render(markdown),
+        programs,
         index: fm.index,
     });
 }

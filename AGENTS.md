@@ -75,6 +75,22 @@ copy (`<slug>.md`) with the heading and byline in place of the front matter.
 Markdown copy, since a `.md` file cannot carry that tag. The page is still
 reachable by URL, and the repository is public, so unlisted is not private.
 
+A program the reader can run and edit in the page is a `wado` block after
+`<!-- playground -->`:
+
+````markdown
+<!-- playground -->
+
+```wado
+export fn run() {}
+```
+````
+
+It becomes a snippet as on the [landing page](#landing-page), checked and run by
+the build, so it must be a complete program: a fragment stays a plain block. The
+browser serves neither `wasi:http` nor files. The post's Markdown copy keeps the
+block as written.
+
 ### Docs
 
 Every regular `.md` file in the `.tmp/wado` clone's `docs/`, except `AGENTS.md`,
@@ -147,9 +163,14 @@ leaves the snippet baked. The playground's e2e test drives it and holds the two
 views to one look. The live snippets share one language server, which holds a
 document for each.
 
-The page keeps room for a snippet's output from the start: `--lines` in its CSS
-is the number of lines the snippet prints, by the snippet's id. The e2e test
-lists every snippet with its output, so a new one is added there too.
+`assets/snippet.css` and `assets/snippet.js` are the snippet's look and its
+script, shared with the posts that hold one.
+
+Sheaf runs each snippet as it bakes it, through `core:eval`, so one that does
+not run fails the build. A snippet that traps does not: the contract's traps on
+purpose. The page keeps room for as many lines as the run printed (`--lines`).
+The e2e test lists every landing snippet with its output, so a new one is added
+there too.
 
 ### Link check
 

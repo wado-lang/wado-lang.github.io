@@ -1,0 +1,39 @@
+use { extract_programs, fill_marks } from "./program.wado";
+
+global PROGRAM: String = "export fn run() {\n}\n";
+
+test "extract_programs takes the marked block and leaves its place" {
+    let source = `Before.\n\n<!-- playground -->\n\`\`\`wado\n${PROGRAM}\`\`\`\n\n\`\`\`wado\nlet x = 1;\n\`\`\``;
+    let post = extract_programs(&source).unwrap();
+    assert post.programs == [PROGRAM];
+    assert post.markdown == "Before.\n\n<!-- lsp-snippet: 0 -->\n\n```wado\nlet x = 1;\n```";
+}
+
+test "a blank line may part the mark from its block, as a formatter leaves it" {
+    let source = `<!-- playground -->\n\n\`\`\`wado\n${PROGRAM}\`\`\``;
+    assert extract_programs(&source).unwrap().programs == [PROGRAM];
+}
+
+test "a mark shown as code marks nothing" {
+    let source = "````markdown\n<!-- playground -->\n```\n````\ntext";
+    let post = extract_programs(&source).unwrap();
+    assert post.programs.is_empty();
+    assert post.markdown == source;
+}
+
+test "a mark without a closed wado block after it is an error" {
+    for let source of ["<!-- playground -->", "<!-- playground -->\ntext", "<!-- playground -->\n```sh\nls\n```"] {
+        assert extract_programs(&source).unwrap_err().contains("goes before a ```wado block");
+    }
+    assert extract_programs(&"<!-- playground -->\n```wado\nx").unwrap_err().contains("is not closed");
+}
+
+test "fill_marks replaces each mark by its name" {
+    let filled = fill_marks("a <!-- lsp-snippet: 0 --> b <!-- lsp-snippet: x.wado --> c", |name| Ok(`[${name}]`));
+    assert filled.unwrap() == "a [0] b [x.wado] c";
+}
+
+test "fill_marks fails with the first snippet that fails, and on an unclosed mark" {
+    assert fill_marks("<!-- lsp-snippet: 0 -->", |_| Err("broken")).unwrap_err() == "broken";
+    assert fill_marks("<!-- lsp-snippet: 0", |name| Ok(name)).unwrap_err() == "an unclosed snippet mark";
+}

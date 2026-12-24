@@ -5,6 +5,8 @@ use { build, Post } from "./post.wado";
 use { build_doc, Doc } from "./doc.wado";
 use { build_site, build_docs, build_llms, SiteFile } from "./site.wado";
 use { check_links } from "./linkcheck.wado";
+use { fill_marks } from "./program.wado";
+use { eval, EvalHost } from "core:eval";
 use { Command, Process, ProcessError } from "core:process";
 use lsp from "./lsp.wado";
 use { decode_tokens, hover_positions, render_snippet } from "./snippet.wado";
@@ -14,8 +16,6 @@ global DOCS_DIR: String = ".tmp/wado/docs";
 global OUT_DIR: String = "_site";
 global LANDING_PAGE: String = "index.html";
 global LANDING_OUT: String = "landing/index.html";
-/// Where a snippet goes in the landing page: this comment, naming its file.
-global SNIPPET_MARK: String = "<!-- lsp-snippet: ";
 
 /// Why the run stopped, ready to print. Every failure reaches `run` as one.
 type BuildError = String;
@@ -34,7 +34,7 @@ impl From<ProcessError> for BuildError {
     }
 }
 
-export fn run() with (Stdout, Stderr, Preopens, Process, Exit) {
+export fn run() with (Stdout, Stderr, Preopens, Process, EvalHost, Exit) {
     if let Err(e) = generate() {
         eprintln(`sheaf: ${e}`);
         exit_error();
@@ -43,8 +43,11 @@ export fn run() with (Stdout, Stderr, Preopens, Process, Exit) {
 
 /// Generate the whole site. Any unreadable input or unwritable output fails the
 /// run: a half-generated site that exits 0 is one the deploy would publish.
-fn generate() -> Result<(), BuildError> with (Stdout, Stderr, Preopens, Process) {
-    let posts = read_posts()?;
+fn generate() -> Result<(), BuildError> with (Stdout, Stderr, Preopens, Process, EvalHost) {
+    let mut posts = read_posts()?;
+    for let post of &mut posts {
+        post.body_html = bake_programs(post)?;
+    }
     let docs = read_docs()?;
     let mut files = build_site(&posts);
     files.extend(&build_docs(&docs));
@@ -105,35 +108,41 @@ fn read_markdown(dir: &String, exclude: &List<String>) -> Result<List<[String, S
 /// The landing page with each snippet it marks baked in: what the language
 /// server says of it, asked of `wado lsp` now, so the page shows it before it
 /// loads anything.
-fn bake_landing(page: String) -> Result<String, BuildError> with (Preopens, Process) {
-    let mut out = "";
-    let mut rest = page;
-    while let Some([before, after]) = rest.split_once(&SNIPPET_MARK) {
-        let Some([path, tail]) = after.split_once(" -->") else {
-            return Result::Err(`${LANDING_PAGE}: an unclosed snippet mark`);
-        };
-        out.push_str(before);
-        out.push_str(bake_snippet(path.to_string())?);
-        rest = tail.to_string();
-    }
-    out.push_str(rest);
-    return Result::Ok(out);
+fn bake_landing(page: String) -> Result<String, BuildError> with (Preopens, Process, EvalHost) {
+    return fill_marks(page, |path| {
+        let source = fs::read_to_string(&path).map_err(|e| `${e}`)?;
+        let id = path.trim_suffix(".wado").replace("/", "-");
+        return bake_snippet(id, &path, &source).map_err(|e| e as String);
+    }).map_err(|e| `${LANDING_PAGE}: ${e}`);
 }
 
-fn bake_snippet(path: String) -> Result<String, BuildError> with (Preopens, Process) {
-    let source = fs::read_to_string(&path)?;
-    let uri = `file:///snippet/${path}`;
-    let analysis = lsp::read_analysis(&ask_lsp(lsp::analysis_session(&uri, &source))?)?;
+/// A post's HTML with each program it runs baked in, as the landing page's
+/// snippets are.
+fn bake_programs(post: &Post) -> Result<String, BuildError> with (Process, EvalHost) {
+    return fill_marks(post.body_html, |index| {
+        let Ok(i) = i32::from_str(&index) else {
+            return Err(`a post names no snippet, but this one names ${index}`);
+        };
+        let id = `post-${post.slug}-${i + 1}`;
+        return bake_snippet(id, &`program ${i + 1}`, &post.programs[i]).map_err(|e| e as String);
+    }).map_err(|e| `${post.slug}.md: ${e}`);
+}
+
+/// `name` says which snippet an error is about. The program is run here too, so
+/// one a reader could not run fails the build.
+fn bake_snippet(id: String, name: &String, source: &String) -> Result<String, BuildError> with (Process, EvalHost) {
+    let uri = `file:///snippet/${id}.wado`;
+    let analysis = lsp::read_analysis(&ask_lsp(lsp::analysis_session(&uri, source))?)?;
     for let d of analysis.diagnostics {
         if d.severity == 1 {
-            return Result::Err(`${path}:${d.range.start.line + 1}:${d.range.start.character + 1}: ${d.message}`);
+            return Result::Err(`${name}:${d.range.start.line + 1}:${d.range.start.character + 1}: ${d.message}`);
         }
     }
+    let ran = eval(*source).map_err(|e| `${name}: ${e}`)?;
     let tokens = decode_tokens(&analysis.tokens, &analysis.legend);
     let positions = hover_positions(&tokens);
-    let hovers = lsp::read_hovers(&ask_lsp(lsp::hover_session(&uri, &source, &positions))?, positions.len())?;
-    let id = path.trim_suffix(".wado").replace("/", "-");
-    return Result::Ok(render_snippet(id, &source, &tokens, &analysis.hints, &hovers));
+    let hovers = lsp::read_hovers(&ask_lsp(lsp::hover_session(&uri, source, &positions))?, positions.len())?;
+    return Result::Ok(render_snippet(id, source, &tokens, &analysis.hints, &hovers, &ran.stdout));
 }
 
 /// Run one session of `wado lsp`, the `wado` on `PATH`, and return what it

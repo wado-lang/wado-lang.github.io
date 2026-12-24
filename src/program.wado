@@ -1,0 +1,91 @@
+//! The programs a post runs in its page (pure; no I/O). `<!-- playground -->`
+//! before a `wado` block says that the block is one.
+
+/// Before a fenced `wado` block of a post: the reader can run and edit it.
+global PLAYGROUND_MARK: String = "<!-- playground -->";
+/// What a baked snippet replaces: this comment, saying which snippet it is.
+global SNIPPET_MARK: String = "<!-- lsp-snippet: ";
+global MARK_END: String = " -->";
+
+/// A post's Markdown with a snippet mark in the place of each program, naming
+/// it by its index in `programs`.
+pub struct Extracted {
+    pub markdown: String,
+    pub programs: List<String>,
+}
+
+pub fn extract_programs(markdown: &String) -> Result<Extracted, String> {
+    let mut kept: List<String> = [];
+    let mut programs: List<String> = [];
+    let mut lines = markdown.split("\n");
+    while let Some(line) = lines.next() {
+        if line == PLAYGROUND_MARK {
+            kept.push(`${SNIPPET_MARK}${programs.len()}${MARK_END}`);
+            programs.push(read_program(&mut lines)?);
+            continue;
+        }
+        kept.push(line);
+        // A mark inside a fenced block is code, so the block is copied whole.
+        let Some(fence) = fence_of(&line) else {
+            continue;
+        };
+        while let Some(code) = lines.next() {
+            kept.push(code);
+            if code == fence {
+                break;
+            }
+        }
+    }
+    return Result::Ok(Extracted { markdown: kept.join("\n"), programs });
+}
+
+/// The `wado` block that must come next, and its end.
+fn read_program<I: Iterator<Item = String>>(lines: &mut I) -> Result<String, String> with _ {
+    let mut opening = lines.next();
+    while opening matches { Some(line) && line.is_empty() } {
+        opening = lines.next();
+    }
+    if !opening matches { Some("```wado") } {
+        return Result::Err(`${PLAYGROUND_MARK} goes before a \`\`\`wado block`);
+    }
+    let mut source = "";
+    while let Some(line) = lines.next() {
+        if line == "```" {
+            return Result::Ok(source);
+        }
+        source.push_str(line);
+        source.push_str("\n");
+    }
+    return Result::Err(`the block after ${PLAYGROUND_MARK} is not closed`);
+}
+
+/// The line that closes the block `line` opens: its run of backticks.
+fn fence_of(line: &String) -> Option<String> {
+    let mut fence = "";
+    for let c of line.chars() {
+        if c != '`' {
+            break;
+        }
+        fence.push(c);
+    }
+    return if fence.len() >= 3 { Some(fence) } else { null };
+}
+
+/// `text` with each snippet mark replaced by what `fill` makes of its name.
+pub fn fill_marks<effect E>(
+    text: String,
+    fill: fn(String) -> Result<String, String> with E,
+) -> Result<String, String> with E {
+    let mut out = "";
+    let mut rest = text;
+    while let Some([before, after]) = rest.split_once(&SNIPPET_MARK) {
+        let Some([name, tail]) = after.split_once(&MARK_END) else {
+            return Result::Err("an unclosed snippet mark");
+        };
+        out.push_str(before);
+        out.push_str(fill(name.to_string())?);
+        rest = tail.to_string();
+    }
+    out.push_str(rest);
+    return Result::Ok(out);
+}

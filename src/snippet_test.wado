@@ -36,7 +36,7 @@ test "render_snippet colours tokens, places a hint after its token, and links a 
             kind: 1,
         },
     ];
-    let html = render_snippet("s", &source, &tokens, &hints, &[hover("`x`")]);
+    let html = render_snippet("s", &source, &tokens, &hints, &[hover("`x`")], &"");
     assert html.contains("<span class=\"st-keyword\">let</span> ");
     assert html.contains(
         "data-tip=\"s-tip-0\">x</span><span class=\"lsp-inlay lsp-inlay-type\" aria-hidden=\"true\">: i32</span> = 1;",
@@ -45,10 +45,14 @@ test "render_snippet colours tokens, places a hint after its token, and links a 
 }
 
 test "render_snippet carries the whole run panel, laid out as a run leaves it" {
-    let html = render_snippet("s", &"x", &[], &[], &[]);
+    let html = render_snippet("s", &"x", &[], &[], &[], &"a\nb\n");
     assert html.contains("<button type=\"button\" class=\"run-btn\">Run</button>");
     assert html.contains("<button type=\"button\" class=\"stop-btn\" disabled>Stop</button>");
-    assert html.contains("<pre class=\"lsp-output\"><span class=\"dim\">");
+    assert html.contains("<pre class=\"lsp-output\" style=\"--lines: 2\"><span class=\"dim\">");
+}
+
+test "render_snippet keeps one line for a program that prints nothing" {
+    assert render_snippet("s", &"x", &[], &[], &[], &"").contains("--lines: 1\"");
 }
 
 test "render_snippet shares one tip between names the server describes alike" {
@@ -60,7 +64,7 @@ test "render_snippet shares one tip between names the server describes alike" {
     let html = render_snippet("s", &source, &tokens, &[], &[
         hover("`x`"),
         hover("`x`"),
-    ]);
+    ], &"");
     assert !html.contains("s-tip-1");
     assert html.split("data-tip=\"s-tip-0\"").count() == 3;
 }
@@ -70,7 +74,7 @@ test "render_snippet escapes the source and counts columns in UTF-16 units" {
     let tokens: List<Token> = [
         { line: 0, start: 7, length: 1, kind: "variable" },
     ];
-    let html = render_snippet("s", &source, &tokens, &[], &[null]);
+    let html = render_snippet("s", &source, &tokens, &[], &[null], &"");
     assert html.contains("\"😀\" &lt; <span class=\"st-variable\">y</span>");
 }
 
@@ -84,6 +88,6 @@ test "a hint past a line's last character goes at its end" {
             padding_right: true,
         },
     ];
-    let html = render_snippet("s", &"f", &tokens, &hints, &[]);
+    let html = render_snippet("s", &"f", &tokens, &hints, &[], &"");
     assert html.contains("f<span class=\"lsp-inlay lsp-inlay-parameter lsp-pad-right\" aria-hidden=\"true\">x:</span>");
 }
