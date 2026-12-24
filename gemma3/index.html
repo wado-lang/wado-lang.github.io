@@ -7,6 +7,11 @@
 <meta name="description" content="Gemma 3 (270M) compiled from its ONNX graph by Loam, running on your GPU in the browser as a Wado WebAssembly component." />
 <link rel="icon" type="image/png" href="/assets/wado-512.png" />
 <link rel="apple-touch-icon" href="/assets/wado-512.png" />
+<base target="_top" />
+<script>
+  // In a post's frame, the page is the demo alone.
+  if (window !== window.top) document.documentElement.classList.add("framed");
+</script>
 <script type="module" src="/assets/analytics.js"></script>
 <link rel="stylesheet" href="/assets/model-page.css" />
 </head>
@@ -74,7 +79,7 @@
       Gemma is provided under and subject to the Gemma Terms of Use found at
       <a href="https://gemma.ai/resources/terms/">gemma.ai/resources/terms</a>.
       By downloading the model you agree to them, the
-      <a href="https://gemma.ai/resources/prohibited_use_policy">Prohibited Use Policy</a>
+      <a href="https://gemma.ai/resources/prohibited-use/">Prohibited Use Policy</a>
       included.
     </p>
   </section>

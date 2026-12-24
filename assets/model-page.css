@@ -109,6 +109,16 @@ label { color: var(--ink-soft); font-size: 0.95rem; }
 }
 #output .prompt { color: var(--ink-faint); }
 
+/* In a post's frame, whose height is fixed: the controls and the answer. */
+.framed .topnav, .framed h1, .framed main > p { display: none; }
+.framed main { display: flex; flex-direction: column; height: 100vh; padding: 1rem; }
+.framed section { margin-top: 0.8rem; padding-top: 0.8rem; }
+.framed section:first-of-type { border-top: none; margin-top: 0; padding-top: 0; }
+.framed section:has(#output) { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.framed #output { flex: 1; min-height: 0; overflow-y: auto; }
+.framed progress[hidden] { display: block; visibility: hidden; }
+.framed section:last-of-type p { margin: 0; font-size: 0.8rem; }
+
 @media (max-width: 600px) {
   .topnav .page-name { display: none; }
   .topnav nav { gap: 1rem; }
