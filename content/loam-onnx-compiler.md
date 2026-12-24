@@ -73,10 +73,9 @@ TPU, Loam writes the whole graph out as StableHLO, the language XLA reads, and
 hands it over through PJRT, XLA's plugin interface. `wado run-pjrt` is the
 command that does this.
 
-And it runs on a real TPU. On one Cloud TPU v5e chip, Gemma 3 picks the same
-tokens as onnxruntime, the standard runtime for ONNX. gpt-oss-20b hasn't run on a
-TPU yet, but it picks onnxruntime's tokens on XLA's CPU plugin, which takes the
-same path.
+And it runs on a real TPU. It has only just run there for the first time, but
+Gemma 3 already picks the same tokens as onnxruntime, the standard runtime for
+ONNX.
 
 ## From 37 operators to 112
 
@@ -140,7 +139,7 @@ Loam's goal is to run every model onnxruntime runs, and it isn't there yet:
   `Scan`), and image operators such as `Resize` are the large groups.
 - It reads quantized weights only through onnxruntime's operators above. ONNX's
   own, such as `QuantizeLinear` and `DequantizeLinear`, are not done.
-- On a TPU it is still slower than JAX, which also goes through XLA.
+- TPU support is brand new, and tuning it is still ahead.
 - In the browser, it needs Chrome or Chromium 137+ with WebGPU.
 
 The [roadmap](https://github.com/wado-lang/wado/blob/main/package-loam/TODO.md)
