@@ -13,6 +13,6 @@ test "render frames the model page a demo comment names" {
     assert !render(`<!-- demo: x"><b> -->`).contains("<b>");
 }
 
-test "render breaks a`--!>` that would end the comment early" {
+test "render breaks a `--!>` that would end the comment early" {
     assert render("<!-- a --!><b>x</b> -->") == "<!-- a --!&gt;<b>x</b> -->";
 }
