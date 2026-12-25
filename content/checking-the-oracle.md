@@ -133,9 +133,11 @@ of understanding a thing, we compare it with something independent.
 We can trust science, but not because one person understands all of it. We can trust it because
 independent parties try to refute each other.
 
-If a single party both produces and checks, on the other hand, it is closer to a priesthood than to
-science. With the same LLMs, I think we can be optimistic if we have the structure of science, and
-should be pessimistic if we don't. The difference is whether there is a way to find a mistake.
+- When several independent parties check and refute each other's output, that is **science**.
+- When a single party both produces and checks, that is a **priesthood**.
+
+Even with the very same LLMs, we can be optimistic about the first, and should be pessimistic about
+the second. The difference is whether there is a way to find a mistake.
 
 We can't avoid a future where humans can't read everything. Still, humans can choose a structure where
 independent things check each other, even if we can't read them.
