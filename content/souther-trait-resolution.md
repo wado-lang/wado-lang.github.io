@@ -271,7 +271,7 @@ What the specification should say is still an open question.
 ## Does it work for any rule?
 
 By the way, before trait resolution we tried the same method on a smaller rule: when does a call marked
-`unchecked` still have its contract checked? It depends on the command (`wado run`, `wado test` and so
+`vouched` still have its contract checked? It depends on the command (`wado run`, `wado test` and so
 on), the optimization level and the `-f` flags. If the specification has no answer, this model answers
 `SpecSilent` instead of guessing.
 
