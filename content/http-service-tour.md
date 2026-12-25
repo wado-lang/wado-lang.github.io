@@ -13,7 +13,7 @@ A list of features tells you what a language has, but not what it is like to wri
 a program in it. So in this post, I read one real program from top to bottom.
 
 The program is
-[`example/http_bin.wado`](https://github.com/wado-lang/wado/blob/v0.0.57/example/http_bin.wado),
+[`example/http_bin.wado`](https://github.com/wado-lang/wado/blob/main/example/http_bin.wado),
 a small clone of httpbin. httpbin is a service that sends back what you sent to it,
 which is handy when you write an HTTP client. The clone has endpoints such as
 `/get`, `/headers` and `/status/:code`, and uses the standard library a lot.
@@ -106,16 +106,19 @@ it and resume it later.
 ### `task return` sends the response, and the handler goes on
 
 ```wado
-task return Result::Ok(response);
+task return Result::Ok(move response);
 
 let body = if gzip { compress(&resp.body, Format::Gzip) } else { resp.body };
 body_tx.write_raw_all(body.as_slice());
-body_tx.drop();
+(move body_tx).drop();
 ```
 
 `task return` gives the result to the caller without ending the function. So the
 handler can write the body, then the trailer you saw above, and finally the access
 log, all after it has returned the response.
+
+`move` gives a value away. A response or a stream is a resource, which can't be
+copied, so it is a compile error to use one after you moved it.
 
 ## Handling a request
 
@@ -126,10 +129,10 @@ log, all after it has returned the response.
 ```wado
 let mut r = Router::<Handler>::new();
 r.get("/", |_req, _p| respond_home());
-r.get("/get", |req, _p| echo(req, false));
-r.post("/post", |req, _p| echo(req, true));
+r.get("/get", |req, _p| echo(move req, false));
+r.post("/post", |req, _p| echo(move req, true));
 r.get("/status/:code", |_req, p| respond_status(p["code"]));
-r.any("/anything/*rest", |req, _p| respond_anything(req));
+r.any("/anything/*rest", |req, _p| respond_anything(move req));
 ```
 
 Each route has a closure with the same type, `Handler`, and `p` holds what matched
@@ -235,13 +238,15 @@ A template string is like TypeScript's, but you can write a format after `:`. He
 ### `if let` can have a condition
 
 ```wado
-if let Some(a) = request.get_authority() && !a.is_empty() {
-    return a;
+if let Some([name, value]) = param.split_once("=") && name.trim_ascii().eq_ignore_ascii_case("q") {
+    q = f64::from_str(value.trim_ascii()).unwrap_or(0.0);
 }
 ```
 
-This matches a pattern and checks a condition at the same time. You can use `a` in
-both the condition and the body.
+This is from [`http_gzip.wado`](https://github.com/wado-lang/wado/blob/main/example/http_gzip.wado),
+which the program imports. It reads the weight in a header such as
+`Accept-Encoding: gzip;q=0.5`. It matches a pattern and checks a condition at the
+same time, and you can use `name` and `value` in the body, too.
 
 ### A file can be included at compile time
 
@@ -262,5 +267,5 @@ from you.
 
 The example has more than I showed here, such as gzip for responses and a limit on
 the size of a request body.
-[The source](https://github.com/wado-lang/wado/blob/v0.0.57/example/http_bin.wado) is
+[The source](https://github.com/wado-lang/wado/blob/main/example/http_bin.wado) is
 about 500 lines, including its tests.
