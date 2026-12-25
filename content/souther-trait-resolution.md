@@ -3,21 +3,28 @@
     "title": "Checking Wado's Trait Resolution Against a Souther Model",
     "date": "2026-11-16",
     "author": "FUJI Goro",
-    "description": "Two compiler bugs, found by checking Wado's trait resolution against an executable model of its spec on 888 generated programs.",
+    "description": "I wrote the rules of Wado's trait resolution as an executable model, and compared it with the compiler on 888 generated programs. It found two compiler bugs. This post explains how it works.",
     "tags": [],
     "index": true
 }
 ---
 
-Which impl runs when you call `x.m()`? Wado's specification answers in four
-short rules. Those rules fit in a small program, and that program can check the
-compiler. Run against 888 generated cases, it found two compiler bugs on the
-first try. This post shows how that works, step by step.
+_Update, December 2026: everything found here is settled now. Both bugs are fixed,
+`N::m(&x)` selects the same method as `x.m()`, and the specification says which reading
+of the unclear rule is right: two traits at one level are an error._
 
-## The problem: which impl runs?
+When you call `x.m()`, which impl runs? Wado's specification answers this in four short
+rules. They are short enough to write as a small program, and then that program can check
+the compiler. We ran it against 888 generated programs, and it found two compiler bugs on
+the first try.
 
-In Wado, as in Rust, a type gets methods from _impls_. One method call can have
-several impls to choose from:
+In the first half of this post, I explain the rules and how we turned them into a program.
+In the second half, I show how we compared it with the compiler, and what we found.
+
+## Which impl runs?
+
+In Wado, as in Rust, a type gets methods from _impls_. There can be several impls to choose
+from for one method call:
 
 ```wado
 trait Alpha with () {
@@ -34,59 +41,55 @@ let x: N = { a: 1, b: 2 };
 x.m();                                 // which one runs?
 ```
 
-Choosing is _trait resolution_. The specification
-([`spec-traits.md`](https://wado-lang.org/docs/spec-traits.html)) states the
-rules as an order:
+Choosing one is called _trait resolution_.
+[The specification](/docs/spec-traits.html) gives the rules in this order:
 
-1. An inherent method (`impl N { fn m … }`) wins over every trait method.
-2. The newtype before its base: an impl for `N` wins over one for
+1. An inherent method (`impl N { fn m … }`) comes before every trait method.
+2. The newtype comes before its base. An impl for `N` comes before one for
    `Pair<i32, i32>`.
-3. The more specific impl wins: one for the exact type, then one for its head,
-   then a _blanket_ impl (`impl<T: Bound> Alpha for T`), which applies to any
-   type meeting a bound.
-4. Whatever is still tied is an error, and the error says how to fix it.
+3. The more specific impl comes first: one for the exact type, then one for its head, and
+   then a _blanket_ impl (`impl<T: Bound> Alpha for T`), which applies to any type that
+   meets a bound.
+4. If there is still a tie, it is an error, and the error says how to fix it.
 
-In the example above, the impl for `N` runs, by rule 2.
+In the example above, the impl for `N` runs, because of rule 2.
 
-Each rule is simple. The trouble is how many ways they combine. Which impls
-exist, at which level, whether a blanket's bound holds, which traits are
-imported: every combination has one right answer. And there are several ways to
-write a call: `x.m()`, `N::m(&x)`, `Alpha::m(&x)`, or a call inside a generic
-function. The last two name the trait, so they never pick an inherent method or
-another trait's impl. Beyond that, every form should give the same answer.
+Each rule is simple. The difficulty is in the number of combinations: which impls exist, at
+which level they are, whether the bound of a blanket holds, and which traits are imported.
+Every combination has one right answer.
 
-Trait resolution has a long history of bugs in Wado. The tests in the repository
-are programs someone wrote by hand. They check the combinations someone thought
-of.
+There are also several ways to write a call: `x.m()`, `N::m(&x)`, `Alpha::m(&x)`, or a call
+inside a generic function. The last two name the trait, so they never select an inherent
+method or an impl of another trait. Apart from that, all of them should give the same
+answer.
 
-## The idea: write the rules as a program
+Trait resolution has had many bugs in Wado. The tests in the repository are programs that
+someone wrote by hand, so they check only the combinations that someone thought of.
 
-Instead of testing cases one at a time, the approach here has three steps:
+## Rules as a program
 
-1. Write the rules as a small program, separate from the compiler. Call it the
-   _model_. It takes a description of a situation (which impls exist, how the
-   call is written) and answers which impl should run.
+So we took another approach, in three steps:
+
+1. Write the rules as a small program, separate from the compiler. This is the _model_. It
+   takes a description of a situation, that is, which impls exist and how the call is
+   written, and answers which impl should run.
 2. Generate every situation within some bounds.
-3. For each one, write the real Wado program, compile and run it, and compare
-   what the compiler did with what the model says.
+3. For each situation, write a real Wado program, compile and run it, and compare the result
+   with the model's answer.
 
-When the two disagree, something is wrong: the compiler, the rules, or the
-comparison itself. Reading the disagreement says which, and each
-is worth knowing.
+If the two disagree, something is wrong: the compiler, the rules, or the comparison itself.
+You have to read the case to know which, but all three are worth knowing.
 
-The model needs to be easy to read and check against the spec. It is written in
-[Souther](https://github.com/souther-lang/souther), a language for writing down
-rules. It has two properties that matter here. Its examples are checked when
-the model compiles, and it can compile the model to a WebAssembly component,
-which Wado can call. The second one is what makes step 3 possible, as shown
-below.
+The model has to be easy to read, because we compare it with the specification by eye. We
+wrote it in [Souther](https://github.com/souther-lang/souther), a language for writing down
+rules. Two of its features matter here. It checks the examples in a model when it compiles
+the model, and it can compile a model to a WebAssembly component, which Wado can call.
 
-## The model
+## What does the model look like?
 
-The model covers one receiver, `N` from above, and two traits, `Alpha` and
-`Beta`, which both declare `m(&self)`. Each candidate impl is described by four
-facts: its trait, what it targets, the level it sits at, and whether its bound
-holds:
+The model has one receiver, the `N` above, and two traits, `Alpha` and `Beta`, which both
+declare `m(&self)`. Four facts describe each candidate impl: its trait, its target, its level,
+and whether its bound holds.
 
 ```text
 data TraitName = Alpha | Beta
@@ -96,16 +99,16 @@ data Level = AtNewtype | AtBase
 data Candidate = { name: String, trait: TraitName, target: Target, level: Level, boundHolds: Bool }
 ```
 
-Each rule of the spec becomes a function. Rule 2, the newtype before its base,
-keeps only the newtype's candidates when there are any:
+Each rule of the specification is a function. For example, this is rule 2, the newtype before
+its base. If there are candidates at the newtype's level, it keeps only those:
 
 ```text
 let firstLevel (cs: List<Candidate>): List<Candidate> =
     if List.any(c -> c.level == AtNewtype, cs) then List.filter(c -> c.level == AtNewtype, cs) else cs
 ```
 
-After rule 3 keeps the most specific candidates, exactly one is left, or none,
-or a tie. A tie is one of the errors the spec names:
+Rule 3 then keeps the most specific candidates. After that, there is one candidate, none, or a
+tie. A tie is one of the errors in the specification:
 
 ```text
 let answer (top: List<Candidate>, applying: List<Candidate>): Selected | AmbiguousTraits | AmbiguousBlankets | AmbiguousHeads | DuplicateImpl | NotImported | NoMethod =
@@ -122,9 +125,9 @@ let answer (top: List<Candidate>, applying: List<Candidate>): Selected | Ambiguo
             }
 ```
 
-The model has to agree with the spec before it is any use. So the spec's own
-examples are written as rows, and the Souther compiler refuses to build the
-model if a row does not hold:
+Of course, the model is useful only if it agrees with the specification. So we wrote the
+examples in the specification as rows of the model. If a row doesn't hold, the Souther compiler
+refuses to build the model:
 
 ```text
 example resolve
@@ -135,18 +138,17 @@ example resolve
         -> Selected { name = "a" }
 ```
 
-This row says: a blanket impl at the newtype's level beats an exact impl at the
-base's level, because rule 2 comes before rule 3.
+In other words, a blanket impl at the newtype's level comes before an exact impl at the base's
+level, because rule 2 comes before rule 3.
 
-## Asking the model from Wado
+## Calling the model from Wado
 
-The comparison runs in a Wado program, the _driver_. For every situation it
-generates, the driver has to ask the model what should happen. This is where
-the Wasm component comes in.
+The program that does the comparison, the _driver_, is written in Wado. For every situation it
+generates, it has to ask the model for the right answer. This is why it matters that Souther
+compiles to a component.
 
-Souther compiles the model to a component of the WebAssembly Component Model.
-A component describes its interface in WIT, a language for typed interfaces
-between Wasm programs. The model's data types become WIT types:
+A component describes its interface in WIT, the interface definition language of the Component
+Model. The data types of the model become WIT types:
 
 ```wit
 enum target { exact, head, blanket }
@@ -157,16 +159,16 @@ variant resolve-result { ambiguous-blankets, ambiguous-heads, ambiguous-traits, 
 resolve: func(call: call) -> result<resolve-result, refusal>;
 ```
 
-Wado can import a component directly, and its WIT types arrive as Wado types.
-No binding generator or glue code sits in between:
+Wado can import a component directly, and the WIT types become Wado types. You don't need a
+binding generator or glue code:
 
 ```wado
 use { "souther:typed-program/resolution" as Model, "souther:typed-types/resolution" as T }
     from "./resolution.wasm" with { type: "wasm" };
 ```
 
-So the driver writes a situation as an ordinary Wado value, and reads the
-model's answer with an ordinary `match`:
+So the driver writes a situation as an ordinary Wado value, and reads the answer with an ordinary
+`match`:
 
 ```wado
 let candidate: T::Candidate = { name: "c1", trait: Alpha, target: Exact, level: AtBase, bound_holds: true };
@@ -185,58 +187,48 @@ fn expected(call: T::Call) -> String {
 }
 ```
 
-This setup has three practical benefits.
+This has three advantages:
 
-### Asking is cheap
+- **Asking is cheap.** The model runs in the same process as the driver, so a question is just a
+  function call. We don't have to start another program for each question.
+- **There is nothing to convert by hand.** The driver doesn't write JSON for the model or parse its
+  answer, and the types are checked on both sides. If the model gets a new kind of answer, the
+  `match` above doesn't compile until the driver handles it.
+- **Both sides come from one value.** The driver generates the Wado source of the impls from the
+  same list of `T::Candidate` that it sends to the model. So the program we run is always the
+  situation that the model answered for.
 
-The model runs inside the driver's own process. A question is a function call.
-Nothing starts a separate program per question, so the driver can ask once for
-every generated case.
-
-### Nothing is converted by hand
-
-The driver does not turn a situation into JSON for the model, and does not parse
-the answer back. The types are checked on both sides. If the model gains a new
-kind of answer, the `match` above stops compiling until the driver handles it.
-
-### One value drives both sides
-
-The driver builds the Wado source of the impls from the same `T::Candidate` list
-it sends to the model. The program that runs and the situation the model judges
-cannot drift apart.
-
-## Generating the cases
+## What did we generate?
 
 The driver tries every combination within these bounds:
 
-- zero, one or two candidate impls, each one of twelve shapes, six per trait:
-  an exact impl for `N` or for `Pair<i32, i32>`, a head impl for `Pair`, a
-  blanket whose bound holds at `N` or at `Pair<i32, i32>`, or a blanket whose
-  bound fails. A pair never holds two exact impls of one trait at one level,
-  since the compiler rejects that where it is written.
-- an inherent method on the newtype, on the base, or none, tried beside one
-  candidate only
-- both traits imported, or only `Alpha`
-- four ways to write the call: `x.m()`, `N::m(&x)`, `Alpha::m(&x)`, and
-  `go(&x)` where `fn go<T: Alpha>(t: &T)` calls `t.m()`
+- **Candidate impls**: zero, one or two. There are twelve kinds, six for each trait: an exact impl
+  for `N` or for `Pair<i32, i32>`, a head impl for `Pair`, a blanket whose bound holds at `N` or at
+  `Pair<i32, i32>`, and a blanket whose bound doesn't hold. We never pair two exact impls of one
+  trait at one level, because the compiler rejects them where they are written.
+- **An inherent method**: on the newtype, on the base, or none. We tried this only with one
+  candidate.
+- **Imports**: both traits, or only `Alpha`.
+- **The call**: `x.m()`, `N::m(&x)`, `Alpha::m(&x)`, and `go(&x)`, where `fn go<T: Alpha>(t: &T)`
+  calls `t.m()`.
 
-For each combination it writes a small program in two files, a library holding
-the traits and impls and a main module that imports some of them and makes the
-call. Then it runs `wado run` on the program through `core:process` and reads
-what the program printed or what error the compiler reported.
+For each combination, the driver writes a small program in two files. One is a library with the
+traits and the impls, and the other is a main module that imports some of them and makes the call.
+Then the driver runs `wado run` on it through `core:process`, and reads what the program printed, or
+the error that the compiler reported.
 
-## What it found
+## What did we find?
 
 | Programs | Agreed with the model | Disagreed |
 | -------- | --------------------- | --------- |
 | 888      | 775                   | 113       |
 
-The disagreements have three causes.
+There are three causes behind the 113 disagreements.
 
 ### Two compiler bugs
 
-A method call on a newtype misses an impl written for one instantiation of its
-base, and the error message contradicts the code:
+The first bug is that a method call on a newtype doesn't find an impl written for one instantiation
+of its base. The error message even contradicts the code:
 
 ```wado
 struct Pair<A, B> { a: A, b: B }
@@ -249,56 +241,58 @@ test {
 }
 ```
 
-A head impl (`impl<X> Alpha for Pair<X, i32>`) works, and so does a base that
-is not generic.
+A head impl (`impl<X> Alpha for Pair<X, i32>`) works, and so does a base that isn't generic.
 
-The second bug is close by. When a program calls that same impl on a
-`Pair<i32, i32>` value and on an `N` value, the compiler generates the impl
-twice under two names and crashes.
+The second bug is close to the first. If a program calls the same impl both on a `Pair<i32, i32>`
+and on an `N`, the compiler generates the impl twice under two names, and crashes.
 
-Both are filed as
-[#2643](https://github.com/wado-lang/wado/issues/2643) and
-[#2644](https://github.com/wado-lang/wado/issues/2644). These two explain every
-disagreement in `x.m()` and `Alpha::m(&x)`.
+These are [#2643](https://github.com/wado-lang/wado/issues/2643) and
+[#2644](https://github.com/wado-lang/wado/issues/2644). They explain all the disagreements in `x.m()`
+and `Alpha::m(&x)`.
 
 ### `N::m(&x)` follows different rules
 
-The design document for trait resolution already notes this as a known gap:
-the ways of writing a call do not share one implementation yet. The run turned
-that note into concrete cases. `N::m(&x)` does not see blanket impls, ignores
-rule 2, blames a trait that is not imported even when an imported one answers,
-and treats an inherent method on the base differently from `x.m()`.
+We already knew about this one. The design document says that the different ways to write a call don't
+share one implementation yet. What is new is that we have concrete cases now. `N::m(&x)` doesn't see
+blanket impls, and it ignores rule 2. It complains about a trait that isn't imported, even when an
+imported one has the method. It also treats an inherent method on the base differently from `x.m()`.
 
-### One unclear rule in the spec
+### One unclear rule in the specification
 
-The spec lists "two traits declaring the method name" as one kind of tie that
-rule 4 reports. Its reason is that two traits share no contract, so the call
-must name one. Read by that reason, every such call is an error. Read by its
-place under rule 4, the ranks come first, so an exact impl of `Alpha` beats a
-head impl of `Beta`. The compiler takes the second reading. The model had to
-pick one. It follows the compiler for now, and the spec's wording is an open
-question.
+The third cause is in the specification itself. It lists "two traits declaring the method name" as a
+kind of tie under rule 4. The reason it gives is that two traits share no contract, so the call has to
+name one of them. You can read this in two ways:
 
-## A smaller rule first
+- By the reason, every such call is an error.
+- By its place under rule 4, the other rules come first. So an exact impl of `Alpha` comes before a
+  head impl of `Beta`.
 
-Before trait resolution, the same method went over a smaller rule: when a call
-marked `unchecked` still has its contract checked. The answer depends on the
-command (`wado run`, `wado test`, …), the optimization level, and the `-f`
-flags. Where the spec gives no answer, that model answers `SpecSilent` instead
-of guessing.
+The compiler does the second. The model had to choose one as well, so it follows the compiler for now.
+What the specification should say is still an open question.
 
-| Runs | Agreed with the model | Disagreed | The spec gives no answer |
-| ---- | --------------------- | --------- | ------------------------ |
-| 120  | 96                    | 0         | 24                       |
+## Does it work for any rule?
 
-Every case without an answer comes from one question: what happens when both
-`-f contract-checks` and `-f no-contract-checks` are given. The compiler always
-lets the later flag win, but the spec does not say so.
+By the way, before trait resolution we tried the same method on a smaller rule: when does a call marked
+`unchecked` still have its contract checked? It depends on the command (`wado run`, `wado test` and so
+on), the optimization level and the `-f` flags. If the specification has no answer, this model answers
+`SpecSilent` instead of guessing.
 
-That rule was already written precisely, so there was little to find. The
-method pays off on rules with many conditions, like trait resolution.
+| Runs | Agreed with the model | Disagreed | The specification has no answer |
+| ---- | --------------------- | --------- | ------------------------------- |
+| 120  | 96                    | 0         | 24                              |
 
-## Next
+All 24 come from one question: what happens if you give both `-f contract-checks` and
+`-f no-contract-checks`? In the compiler, the later flag always wins, but the specification doesn't
+say so.
 
-Fix the two bugs, then extend the model to references, variadic impls and
-imports across modules, and run it again.
+That rule was already written precisely, so there was little to find. I think this method is worth the
+effort for rules with many conditions, such as trait resolution.
+
+## Summary
+
+We wrote the rules of trait resolution as a Souther model, called it from Wado as a component, and
+compared it with the compiler on 888 programs. It found two compiler bugs, gave us concrete cases of a
+gap we knew about, and showed that one rule in the specification is unclear.
+
+Next, we will fix the two bugs. Then we will add references, variadic impls and imports across modules to
+the model, and run it again.
