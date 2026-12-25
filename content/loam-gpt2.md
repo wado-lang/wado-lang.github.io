@@ -9,9 +9,8 @@
 }
 ---
 
-_Update, December 2026: this post describes Loam as it was in September. A good part
-of the plan at the end is done now, and
-[a newer post](/blog/loam-onnx-compiler.html) covers what changed._
+_Update, December 2026: Loam has changed a lot since. See
+[the newer post](/blog/loam-onnx-compiler.html)._
 
 GPT-2 is a language model that OpenAI released in 2019. Its smallest version now
 runs in the browser, compiled from Wado. If you are in Chrome, open

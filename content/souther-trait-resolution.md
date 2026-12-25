@@ -9,10 +9,7 @@
 }
 ---
 
-_Update, December 2026: the three problems found here are settled now. Both bugs are
-fixed, `N::m(&x)` selects the same method as `x.m()`, and the specification says which
-reading of the unclear rule is right: two traits at one level are an error. Also, the
-marker `unchecked` is now `vouched`._
+_Update, December 2026: the problems in this post have since been fixed._
 
 When you call `x.m()`, which impl runs? Wado's specification answers this in four short
 rules. They are short enough to write as a small program, and then that program can check
