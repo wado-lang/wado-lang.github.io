@@ -94,9 +94,13 @@ There are two plans to improve this.
   linear memory. For a language like Wado, this is the clean solution, because it
   wouldn't need the allocator at all.
 
-Both look good on paper, but there is nothing to benchmark yet. The GC ABI in
-particular is still
-[a pre-proposal](https://github.com/WebAssembly/component-model/issues/525).
+Both look good on paper, but there is nothing to benchmark yet.
+
+The GC ABI in particular is still
+[a pre-proposal](https://github.com/WebAssembly/component-model/issues/525). To be
+frank, it is disappointing and frustrating that this is taking so long. That said,
+I understand why. The main languages that target Wasm are C and Rust, and neither of
+them uses Wasm GC.
 
 I wrote in the first post that WASI 0.3's async ABI is complicated, and that it
 reminds me of the second-system syndrome. As for async, I don't see anything on the
