@@ -286,7 +286,8 @@ this:
 > healthy to take my argument about when we can be optimistic with a grain of
 > salt, too.
 
-Of course, I can't check that, either.
+The oracle itself says "take what I say with a grain of salt". It made a good punchline, but I can't
+check that, either.
 
 Human understanding can no longer decide whether to believe an oracle. We can't check the oracle itself,
 but we can check what is around it. There are three things that humans can do:
