@@ -22,7 +22,7 @@ Here is "Hello, world!" in Wado:
 <!-- playground -->
 
 ```wado
-#!/usr/bin/env wado run
+#!/usr/bin/env -S wado run
 use { println, Stdout } from "core:cli";
 
 export fn run() with Stdout {

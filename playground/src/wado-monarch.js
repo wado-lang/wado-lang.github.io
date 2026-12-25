@@ -26,6 +26,8 @@ export const wadoLanguage = {
 
   tokenizer: {
     root: [
+      // A shebang is plain, as the language server leaves it; `#![…]` is code.
+      [/^#!(?!\[).*$/, ""],
       [/\/\/.*$/, "comment"],
       [/"/, "string", "@string"],
       [/`/, "string", "@template"],

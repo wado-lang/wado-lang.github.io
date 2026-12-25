@@ -479,7 +479,7 @@ install -m 755 "${ASSET%.tar.gz}/wado" ~/bin/wado</code></pre>
 <p>Then write a program and run it:</p>
 
 <pre class="copyable"><code>cat &gt; hello.wado &lt;&lt;'EOF'
-#!/usr/bin/env wado run
+#!/usr/bin/env -S wado run
 use { println, Stdout } from "core:cli";
 
 export fn run() with Stdout {
