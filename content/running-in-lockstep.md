@@ -3,119 +3,139 @@
     "title": "Running in Lockstep: Wado, WASI 0.3, and the Road to Component Model 1.0",
     "date": "2026-07-12",
     "author": "FUJI Goro",
-    "description": "WASI 0.3 just shipped and the road to Component Model 1.0 is drawn. For a language built for exactly this platform, here's what changed — and why Wado's syntax is just WIT's vocabulary.",
+    "description": "WASI 0.3 is out, and the Bytecode Alliance has published the road to Component Model 1.0. This post covers what changed, what is still missing, and what it all looks like from Wado, a language built for this platform.",
     "tags": [],
     "index": true
 }
 ---
 
-Two things landed in the WebAssembly world weeks apart. On June 11, 2026,
-[WASI 0.3 was ratified](https://bytecodealliance.org/articles/WASI-0.3) — the
-release that makes async native to Components. And the Bytecode Alliance
-published [The Road to Component Model
-1.0](https://bytecodealliance.org/articles/the-road-to-component-model-1-0),
-mapping what's left before the foundation reaches a stable 1.0.
+In June 2026, two things happened in the WebAssembly world in the same week. On
+June 8, the Bytecode Alliance published
+[The Road to Component Model 1.0](https://bytecodealliance.org/articles/the-road-to-component-model-1-0),
+which describes what is left before the Component Model reaches a stable 1.0. And
+on June 11,
+[WASI 0.3 was ratified](https://bytecodealliance.org/articles/WASI-0.3). This is
+the release that makes async native to components.
 
-For most languages this is infrastructure news. For Wado it's the ground moving
-under our feet — on purpose. Wado is built for exactly one platform: the
-Component Model and WASI. So this post is both a tour of what changed and a
-status report on a language designed to run in lockstep with it.
+For most languages, this is news about infrastructure. For Wado, it is about the
+only platform it has, as I wrote in [the first post](/blog/hello.html).
 
-## What WASI 0.3 actually changed
+In the first half of this post, I look at what WASI 0.3 changed and what is still
+missing on the way to 1.0. In the second half, I show what the platform looks like
+from Wado.
 
-The headline is async, but the interesting part is *where* async lives now.
+## What did WASI 0.3 change?
 
-Under WASI 0.2, every component ran its own event loop. Fine — until you compose
-two of them: two loops, no shared notion of "waiting," no way to hand a stream
-from one to the other. WASI 0.3 rebases everything onto the Component Model's
-async primitives so that, in the BCA's words, "the host is now the one in charge
-of managing the one event loop that is shared by all components." Composition
-works because there's one loop to compose *around*.
+The main feature is async, and what matters most is where async lives now.
 
-Three new constructs enter the Canonical ABI:
+In WASI 0.2, every component had its own event loop. That works until you combine
+two components. There are then two loops, which have no common way to wait, and no
+way to pass a stream from one to the other. WASI 0.3 is rebuilt on the Component
+Model's own async, so that "the host is now the one in charge of managing the one
+event loop that is shared by all components". In other words, components that use
+async can now be combined, because there is only one loop.
 
-- `stream<T>` — an owned handle for streaming data
-- `future<T>` — an owned handle for a single async result
-- `async func` — functions you can import and export directly
+The Canonical ABI, which defines how values cross a component boundary, has three
+new constructs:
 
-The model is *completion-based, not readiness-based* — the same shape as Linux's
-`io_uring` or Windows IOCP. The migration is "largely mechanical": WASI 0.2's
-three-step "start-foo / finish-foo / subscribe" dance collapses into a single
-`async func`, and `input-stream` / `output-stream` become plain `stream<u8>`.
+- `stream<T>`: an owned handle for streaming data
+- `future<T>`: an owned handle for a single async result
+- `async func`: a function you can import and export directly
 
-`wasi:http` shows the shift directly: the old `proxy` world is gone, replaced by
-two explicit worlds — `service` (import a client, export a handler) and
-`middleware` (a service that also imports a handler, so requests flow through a
-chain).
+The model is _completion-based_, not _readiness-based_. You start an operation and
+are told when it is done, as with Linux's `io_uring` or Windows' IOCP.
 
-This isn't a preview. Wasmtime 46 ships WASI 0.3.0 with Component Model async on
-by default; `jco` runs it in JavaScript today; guest toolchains for Rust, Go,
-Python, and C are in progress.
+Migration from 0.2 should be easy. According to the announcement, most of the
+changes in the interfaces are "entirely mechanical". What took three steps in WASI
+0.2 (`start-foo`, `finish-foo` and `subscribe`) is now a single `async func`, and
+`input-stream` and `output-stream` are now just `stream<u8>`.
 
-## The road to 1.0 — and what it doesn't fix
+`wasi:http` is a good example. The old `proxy` world is gone, and there are two
+worlds instead. `service` imports a client and exports a handler. `middleware` is a
+service that also imports a handler, so you can chain several of them and pass a
+request through.
 
-The companion article is blunt in the best way: "We can start using this stuff
-now." The Component Model is already in production — but a formal 1.0 still needs
-work across five fronts: ABI, browser support, implementation simplification,
-ecosystem, and WIT expressivity. And it's really two milestones, not one: the
-Component Model is the computational substrate, WASI the system layer on top, and
-WASI 1.0 waits on CM 1.0.
+You can use all this today. Wasmtime 46 ships WASI 0.3.0 with Component Model async
+enabled by default, and `jco` supports it in JavaScript. The toolchains for guest
+languages, such as Rust, Go and Python, are in progress.
 
-The ABI is the real sticking point. Today's calling convention runs on
-`cabi_realloc`, and the trouble isn't only heap fragmentation — it's the churn. Every value crossing
-a component boundary drives a stream of small allocations and frees, and the
-overhead is real. Worse, it forces each guest to bring a serious allocator of its
-own. Being a Wasm-GC language buys Wado nothing here: the host's collector manages
-GC objects, but the canonical ABI lives in linear memory, so we still had to write
-a full free-list allocator — bins, coalescing, splitting, the works — in
+## What is left before 1.0?
+
+The other article quotes Luke Wagner: "We can start using this stuff now." The
+Component Model is indeed already used in production. Still, a formal 1.0 needs
+work in five areas: the ABI, browser support, making it easier to implement, the
+ecosystem, and the expressivity of WIT, its interface definition language.
+
+By the way, there are two 1.0s here. WASI is a layer on top of the Component Model,
+so WASI 1.0 comes after Component Model 1.0.
+
+### The ABI is the biggest problem
+
+I think the ABI matters most of the five. Today, passing a list or a string
+depends on a function called `cabi_realloc`, which allocates memory on the
+receiving side. The article mentions heap fragmentation, but that is not the only
+problem. Every such value that crosses a component boundary causes small
+allocations and frees, and this overhead is real.
+
+It also means that every guest has to bring a serious allocator of its own. You
+might expect a language with Wasm GC to be free from this, but it isn't. The host's
+collector manages GC objects, while the Canonical ABI works on linear memory. So we
+had to write a full free-list allocator, with bins, splitting and coalescing, in
 [`allocator.wado`](https://github.com/wado-lang/wado/blob/main/wado-compiler/lib/core/allocator.wado).
-A garbage-collected language shipping its own `malloc`, whose throughput then
-rate-limits the boundary, is a lot of friction to still be carrying.
+In other words, Wado is a garbage-collected language that ships its own `malloc`,
+and the speed of that `malloc` limits the speed of the boundary.
 
-The clean fix would be Component Model 1.0 integrating the Component Model with
-Wasm GC — letting GC objects cross boundaries directly, so the linear-memory
-allocator wouldn't be needed at all. It isn't on the 1.0 list — the biggest
-letdown in the whole roadmap.
+There are two plans to improve this.
 
-There is a new model in flight — the *lazy ABI*, built on opaque handles that
-avoid eager allocation, non-breaking (optional in a 0.3.x release, default at
-1.0). It could change this picture, but there's nothing to benchmark yet:
-promising on paper, unproven in practice. The async machinery around it is as
-intricate as ever, too — nothing on the 1.0 track makes it *simpler*.
+- **The lazy ABI.** A function returns opaque handles instead of values, and the
+  caller decides where in memory to put each value. It is an option in a 0.3.x
+  release first, and becomes the default at 1.0, so it breaks nothing.
+- **The GC ABI.** GC objects cross the boundary directly, without going through
+  linear memory. For a language like Wado, this is the clean solution, because it
+  wouldn't need the allocator at all.
 
-The Component Model and WASI are wonderful — genuinely. But they aren't magic,
-and the second-system-syndrome smell hasn't cleared.
+Both look good on paper, but there is nothing to benchmark yet.
 
-## So what does a language built for this look like?
+The GC ABI in particular is still
+[a pre-proposal](https://github.com/WebAssembly/component-model/issues/525). To be
+frank, it is disappointing and frustrating that this is taking so long. That said,
+I understand why. The main languages that target Wasm are C and Rust, and neither of
+them uses Wasm GC.
 
-Here's a complete `wasi:http/service` handler in Wado:
+I wrote in the first post that WASI 0.3's async ABI is complicated, and that it
+reminds me of the second-system syndrome. As for async, I don't see anything on the
+road to 1.0 that makes it simpler. The Component Model and WASI are wonderful, but
+this concern remains.
+
+## What does it look like from Wado?
+
+This is a complete `wasi:http/service` handler in Wado:
 
 ```wado
-use { Request, Response, ErrorCode, Fields, Trailers } from "wasi:http";
+use { Request, Response, ErrorCode, Headers, Trailers } from "wasi:http";
 
-export async fn handle(request: Request) -> Result<Response, ErrorCode> {
+export async fn handle(request: Request) -> Result<Response, ErrorCode> with Response {
     let [body_rx, body_tx] = Stream::<u8>::new();
     let [trailers_rx, trailers_tx] = Future::<Result<Option<Trailers>, ErrorCode>>::new();
 
-    let headers = Fields::new();
-    let [response, _body] = Response::new(headers, Option::Some(body_rx), trailers_rx);
+    let headers = Headers::new();
+    let [response, _body] = Response::new(headers, Some(body_rx), trailers_rx);
     response.set_status_code(200);
 
-    task return Result::Ok(response);
+    task return Ok(response);
 
-    body_tx.write("Hello from Wado!\n".bytes().collect());
+    body_tx.write_all("Hello from Wado!\n".bytes().collect());
     body_tx.drop();
 
-    trailers_tx.write(Result::Ok(null));
+    trailers_tx.write(Ok(null));
 }
 ```
 
-That's the whole program. `wado serve` compiles it to a `wasi:http/service`
-component and runs it on Wasmtime:
+`wado serve` compiles it to a component and runs it on Wasmtime:
 
 ```
 $ wado serve handler.wado
-HTTP server listening on http://127.0.0.1:8080/
+HTTP server listening on http://0.0.0.0:8080/
 
 $ curl -i http://127.0.0.1:8080/
 HTTP/1.1 200 OK
@@ -124,16 +144,19 @@ transfer-encoding: chunked
 Hello from Wado!
 ```
 
-Everything WASI 0.3 shipped is just *there*, no glue: `async fn` is the Component
-Model's async calling convention; `Stream<u8>` and `Future<…>` are 0.3's
-`stream<T>` and `future<T>`; `task return` hands the response back across the
-canonical ABI without ending the function, so the handler keeps streaming the
-body and writing trailers afterward. Note the light touch on types: the two fresh
-handles spell out `Stream::<u8>` and `Future::<…>`, but where the surrounding
-types already pin it — `Option::Some`, `Result::Ok`, `task return` — no turbofish
-is needed.
+What WASI 0.3 added is in the language as it is, with no glue code:
 
-What does `handle` conform to? This, from Wado's standard library:
+- `async fn` is an `async func` of the Component Model.
+- `Stream<u8>` and `Future<…>` are `stream<u8>` and `future<…>`.
+- `task return` hands the response back without ending the function. So the handler
+  goes on to write the body and the trailers after that.
+
+You write types only where a stream or a future is created. In the other places,
+such as `Some`, `Ok` and `task return`, the compiler knows them from the context.
+
+### The standard library is generated from WIT
+
+So where does the signature of `handle` come from? It is in Wado's standard library:
 
 ```wado
 #[cm("wasi:http/handler@0.3.0")]
@@ -143,32 +166,61 @@ pub interface Handler {
 }
 ```
 
-That file isn't handwritten — its header reads `#![generated(by =
-"wado-from-idl", sources = [".../http.wit"])]`. It's generated straight from
-wasmtime's WASI 0.3 WIT; the `#[cm(...)]` attributes pin the exact Component Model
-identity, and the only thing that changes across the boundary is cosmetic —
+Nobody wrote this file by hand. A tool called `wado-from-idl` generates it from
+Wasmtime's WIT for WASI 0.3. The `#[cm(...)]` attributes hold the exact names in
+the Component Model, and what changes is only the style of the names, from
 `kebab-case` to `PascalCase`.
 
-And here's what ties it together. When a handler needs a capability — an outbound
-HTTP `Client`, say — it names it with a `with` clause: `... -> Result<Response,
-ErrorCode> with Client`. `Client` is a WASI interface. But `with` isn't HTTP
-plumbing; it's Wado's **effect system**. The same `interface` construct is a WASI
-interface, a Component Model import/export, *and* a user-defined effect — one of
-our examples declares `interface Log { ... }` and calls it "the subscriber, as an
-effect." Effects aren't a metaphor for the WASI surface; they *are* it.
+### WASI interfaces are effects
 
-It runs both directions. Wado doesn't only *consume* WIT — the compiler
-synthesizes WIT from your declarations and bundles it into the component, so any
-other CM language can bind against a Wado component. And when both ends are Wado,
-it skips the canonical ABI and shares Wasm GC types directly — no allocator dance.
-That's the cross-boundary GC the Component Model still lacks across languages;
-today it only works Wado-to-Wado.
+Suppose that a handler sends an HTTP request itself. It then needs `Client`, and
+says so in its type: `-> Result<Response, ErrorCode> with Client`. This `with` is
+not a feature for HTTP. It is Wado's effect system, and `Client` is an interface of
+WASI.
+
+You can define such an interface yourself, too. For example, Wado's logging library,
+[`core:log`](/docs/stdlib-core-log.html), declares `interface Log`, and whatever
+receives the logs is a handler of that effect. In other words, one construct,
+`interface`, serves as a WASI interface, as an import or export of a component, and
+as an effect of your own.
+
+### Wado generates WIT, too
+
+It also works in the other direction. The compiler generates WIT from your
+declarations and puts it into the component. So you can use a component written in
+Wado from any other language that supports the Component Model.
+
+When both sides are Wado, it skips the Canonical ABI and shares GC objects directly,
+with no allocator involved. This is what the GC ABI would bring to other languages,
+but for now it works only between Wado and Wado.
+
+## Wado and WIT use the same words
+
+All of this fits well because we didn't design a type system first and then map it
+to WIT. Wado's types are WIT's types:
+
+| WIT | Wado | Example |
+| --- | --- | --- |
+| `interface` | `interface` | `interface handler` → `interface Handler` |
+| `record` | `struct` | `record instant` → `struct Instant` |
+| `variant` | `variant` | `variant error-code` → `variant ErrorCode` |
+| `enum` | `enum` | `enum advice` → `enum Advice` |
+| `flags` | `flags` | `flags open-flags` → `flags OpenFlags` |
+| `resource` | `resource` | `resource request` → `resource Request` |
+| `world` | `world` | `world service` → `world Service` |
+| `func` | `fn` | `now: func() -> mark` → `fn now() -> Mark` |
+| `async func` | `async fn … -> AsyncCall<T>` | `handle: async func(...)` → `async fn handle(...) -> AsyncCall<…>` |
+| `stream<T>` / `future<T>` | `Stream<T>` / `Future<T>` | `option<stream<u8>>` → `Option<Stream<u8>>` |
+| `tuple<a, b>` | `[a, b]` | `tuple<request, future<…>>` → `[Request, Future<…>]` |
+| `option` / `result` / `list` | `Option` / `Result` / `List` | `list<u8>` → `List<u8>` |
+
+The whole `wasi:*` part of the standard library is generated this way. If you can
+read WIT, you can read it, because it is almost the same document.
 
 ## Try it yourself
 
-The handler above is real. Grab a release binary — the archive name comes from
-`uname`, so this works as-is on Linux (`x86_64`, `aarch64`) and macOS (Apple
-Silicon) — and verify it against the published checksums:
+You can run the handler above on Linux (`x86_64` and `aarch64`) and on macOS (Apple
+Silicon). This downloads the latest release and verifies its checksum:
 
 ```sh
 BASE=https://github.com/wado-lang/wado/releases/latest/download
@@ -186,41 +238,17 @@ fi
 tar xzf "$ASSET"
 ```
 
-Then drop the handler into `handler.wado`, run `wado serve handler.wado`, and
-`curl` it. (Prefer building from source? With a Rust toolchain, `cargo install
---git https://github.com/wado-lang/wado wado-cli`.)
+Save the handler as `handler.wado`, run `wado serve handler.wado`, and then `curl`
+it. If you prefer to build from source and have a Rust toolchain, use
+`cargo install --git https://github.com/wado-lang/wado wado-cli`.
 
-## The vocabulary is the same
+## Summary
 
-All of this fits because Wado didn't invent a type system and then map it onto
-WIT. Its surface constructs *are* WIT's type kinds:
+WASI 0.3 made async a part of the platform, and there is now a plan for Component
+Model 1.0. Of what is left, the ABI matters most to Wado.
 
-| WIT | Wado | Example |
-| --- | --- | --- |
-| `interface` | `interface` | `interface handler` → `interface Handler` |
-| `record` | `struct` | `record instant` → `struct Instant` |
-| `variant` | `variant` | `variant error-code` → `variant ErrorCode` |
-| `enum` | `enum` | `enum advice` → `enum Advice` |
-| `flags` | `flags` | `flags open-flags` → `flags OpenFlags` |
-| `resource` | `resource` | `resource request` → `resource Request` |
-| `world` | `world` | `world service` → `world Service` |
-| `func` | `fn` | `now: func() -> mark` → `fn now() -> Mark` |
-| `async func` | `async fn … -> AsyncCall<T>` | `handle: async func(...)` → `async fn handle(...) -> AsyncCall<…>` |
-| `stream<T>` / `future<T>` | `Stream<T>` / `Future<T>` | `option<stream<u8>>` → `Option<Stream<u8>>` |
-| `tuple<a, b>` | `[a, b]` | `tuple<request, future<…>>` → `[Request, Future<…>]` |
-| `option` / `result` / `list` | `Option` / `Result` / `List` | `list<u8>` → `List<u8>` |
-
-The entire `wasi:*` standard library is generated from WIT this way. Reading it
-feels less like a binding layer and more like the same document in a different
-font.
-
-## Running in lockstep
-
-Wado is not 1.0 either. It's experimental, waiting on precisely the things the
-platform is still finishing: the Component Model in browsers, GC across component
-boundaries, the lazy ABI. That's not a borrowed roadmap — it's what building a
-language *for* a platform, instead of porting one *to* it, means. Wado's timeline
-is the platform's timeline.
-
-WASI 0.3 shipped. The road to Component Model 1.0 is drawn. When these land,
-Wado's era begins — and it'll already be speaking the language.
+Wado is not 1.0 either. It is experimental, and it waits for what the platform has
+yet to finish: the Component Model in browsers, GC objects across component
+boundaries, and the lazy ABI. That is what it means to build a language for one
+platform, instead of porting a language to it. Wado's schedule is the platform's
+schedule.

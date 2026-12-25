@@ -3,53 +3,52 @@
     "title": "GPT-2 in a Browser Tab, Compiled Ahead of Time",
     "date": "2026-09-28",
     "author": "FUJI Goro",
-    "description": "Loam turns an ONNX model into ordinary Wado source at build time, with tensor shapes checked like TypeScript types. GPT-2 now runs that way in the browser. An introduction for programmers who have never touched machine learning or Wado.",
+    "description": "Loam compiles an ONNX model into ordinary Wado source code at build time, and checks the shapes of its tensors as types. GPT-2 now runs that way in the browser. This post explains how, for programmers who know neither machine learning nor Wado.",
     "tags": [],
     "index": true
 }
 ---
 
-Open [wado-lang.org/gpt2/](https://wado-lang.org/gpt2/) in Chrome, type
-"Hello, my name is", and press Generate. GPT-2 continues the sentence one word
-at a time. GPT-2 is the language model OpenAI released in 2019, and this is its
-smallest version. No server runs the model. The page downloads its _weights_
-(124 million numbers that training produced, 548 MB) straight from Hugging
-Face, once, and every calculation happens inside your tab. The prompt never
-leaves it.
+_Update, December 2026: Loam has changed a lot since. See
+[the newer post](/blog/loam-onnx-compiler.html)._
 
-What's new here is how the model got into the page. Nobody ported GPT-2 to Wado
-by hand. **Loam**, a package written in Wado, read GPT-2's model file at build
-time and wrote it out as ordinary Wado source code, which then compiled to
-WebAssembly like any other program.
+GPT-2 is a language model that OpenAI released in 2019. Its smallest version now
+runs in the browser, compiled from Wado. If you are in Chrome, open
+[wado-lang.org/gpt2/](https://wado-lang.org/gpt2/), type "Hello, my name is" and
+press Generate. It continues the sentence, one word at a time.
 
-This post walks through what that means, from zero. It assumes no machine
-learning and no Wado.
+There is no server that runs the model. The page downloads the _weights_ from
+Hugging Face once. They are the 124 million numbers that training produced, 548 MB in
+total. After that, everything is computed in your tab, and your prompt never leaves
+it.
 
-## Wado in one paragraph
+Nobody ported GPT-2 to Wado by hand. Loam, a package written in Wado, reads GPT-2's
+model file at build time and writes ordinary Wado source code, which is then compiled
+to WebAssembly (Wasm) like any other program.
 
-Wado is a programming language that compiles to WebAssembly (Wasm), the binary
-format browsers run alongside JavaScript. It reads a lot like Rust or
-TypeScript: static types, generics, `fn`, `struct`. A Wado program becomes a
-Wasm _component_, a Wasm module with a typed interface. The same component runs
-from the command line or, once [jco](https://github.com/bytecodealliance/jco)
-turns it into an ES module, in a browser. The GPT-2 page takes the second route.
+In the first half of this post, I explain what GPT-2 does and what a model file is. In
+the second half, I look at how Loam compiles it. You don't need to know machine
+learning, or Wado. If you have read some Rust or TypeScript, you can read the Wado code
+here. For the language itself, see [the first post](/blog/hello.html).
 
-## What a language model does
+## What does a language model do?
 
-Strip away the hype and a language model is one function: given the text so
-far, score every possible next piece of text.
+A language model is one function. Given the text so far, it gives a score to every
+possible next piece of text.
 
-The pieces are called _tokens_: whole words, parts of words, or punctuation.
-GPT-2 knows 50,257 of them, and each has a number. Our prompt becomes five:
+These pieces are called _tokens_. A token is a whole word, a part of a word, or
+punctuation. GPT-2 knows 50,257 of them, and each one has a number. Our prompt becomes
+five tokens:
 
 ```text
 "Hello, my name is"  →  [15496, 11, 616, 1438, 318]
                           Hello  ,  ␣my ␣name ␣is
 ```
 
-The model takes those ids and returns 50,257 scores, one for every token it
-knows. The page picks the highest, appends it, and asks again. That loop is the
-whole of text generation. Here it is from the page's worker, trimmed:
+The model takes these numbers and returns 50,257 scores, one for each token it knows.
+The page picks the token with the highest score, appends it to the text, and asks
+again. That loop is all there is to generating text. This is the loop in the page's
+worker, trimmed:
 
 ```js
 const ids = Array.from(api.encode(prompt));
@@ -59,15 +58,14 @@ for (let i = 0; i < steps; i++) {
 }
 ```
 
-Always taking the top score is called _greedy decoding_. It's the simplest
-strategy there is, and it's deterministic: the same prompt gives the same
-continuation every time.
+Always picking the highest score is called _greedy decoding_. It is the simplest
+strategy, and it is deterministic: the same prompt always gives the same continuation.
 
-## Tensors are arrays with a shape
+## What is a tensor?
 
-Inside `nextToken`, the model works on _tensors_. A tensor is a flat array of
-numbers plus a _shape_ that says how to read it. In JavaScript you might write
-one like this:
+Inside `nextToken`, the model works on _tensors_. A tensor is a flat array of numbers
+with a _shape_, which says how to read the array. In JavaScript, you could write one
+like this:
 
 ```js
 const hidden = {
@@ -76,21 +74,20 @@ const hidden = {
 };
 ```
 
-Each entry of the shape is an _axis_, and each axis means something. Here the
-first is the batch (how many prompts at once: 1), the second is the sequence
-(how many tokens: 5), and the third is the embedding (how many numbers describe
-one token: 768). The first token's numbers are `data[0]` to `data[767]`, the
-second's start at `data[768]`, and so on.
+Each number in the shape is the length of an _axis_, and each axis has a meaning. Here,
+the first is the batch (how many prompts at once: 1), the second is the sequence (how
+many tokens: 5), and the third is the embedding (how many numbers describe one token:
+768). So the first token is `data[0]` to `data[767]`, the second starts at `data[768]`,
+and so on.
 
-The shape is where the bugs live. Suppose two axes happen to have the same
-length and the code mixes them up. Nothing crashes. The code reads the right
-numbers in the wrong order and returns garbage that looks like any other
-numbers.
+Shapes are where bugs hide. Suppose that two axes happen to have the same length, and
+the code mixes them up. Nothing crashes. The code reads the right numbers in the wrong
+order, and returns wrong numbers that look like any other numbers.
 
-## What's inside GPT-2
+## What is inside GPT-2?
 
-GPT-2's recipe fits on one screen. The batch axis is left out here, since the
-page always runs one prompt:
+This is the whole of GPT-2. I left out the batch axis, since the page always runs one
+prompt:
 
 ```text
 token ids                              [Seq]
@@ -109,42 +106,42 @@ hidden                                 [Seq, 768]
 scores                                 [Seq, 50,257]
 ```
 
-In words:
+There are three kinds of step:
 
-- _Attention_ is the step where tokens see each other. The 768 numbers of a
-  token are split into 12 _heads_ of 64, and each head looks for a different
-  kind of connection between tokens.
-- _MLP_ is a small neural network applied to each token alone. It widens the
-  768 numbers to 3,072, then narrows them back.
-- _Normalize_ rescales each token's numbers to a steady range before the next
-  step reads them. It happens inside every block too, and the diagram shows
-  only the last one.
+- **Attention** is where tokens see each other. The 768 numbers of a token are split
+  into 12 _heads_ of 64, and each head looks for a different kind of connection between
+  tokens.
+- **MLP** is a small neural network applied to each token separately. It widens the 768
+  numbers to 3,072, and then narrows them back to 768.
+- **Normalize** rescales the numbers of each token to a steady range before the next
+  step reads them. This also happens inside each of the 12 blocks, though the diagram
+  shows only the last one.
 
-`nextToken` reads the last row of `scores`: the scores for the token after the
+`nextToken` reads only the last row of `scores`, which is for the token after the
 prompt.
 
-Attention only looks backward. Token 3 can see tokens 1 to 3 and never token 4,
-since token 4 isn't written yet when it's predicted. GPT-2 enforces that with a
-mask, a precomputed 1,024 × 1,024 table of which position may see which. The
-mask and the position table `wpe` both stop at 1,024, which is why GPT-2 reads
-at most 1,024 tokens.
+Attention only looks backward. Token 3 can see tokens 1 to 3, but not token 4, because
+token 4 doesn't exist yet when it is predicted. GPT-2 does this with a mask, a
+precomputed table of 1,024 × 1,024 that says which position can see which. Both the mask
+and the position table `wpe` end at 1,024, and that is why GPT-2 reads at most 1,024
+tokens.
 
-The 124 million weights fill those tables: `wte`, `wpe`, and the ones inside
-each of the 12 blocks, 148 tensors in all. The file that holds them is called a
-_checkpoint_. The weights are the data; the recipe above is the code.
+The 124 million weights are the contents of these tables: `wte`, `wpe`, and the ones
+inside the 12 blocks, 148 tensors in all. The file that holds them is called a
+_checkpoint_. In other words, the weights are the data, and the diagram above is the
+code.
 
-## ONNX: the model as a file
+## So what is ONNX?
 
-Models are usually built in Python, with PyTorch. To run one anywhere else, you
-export it to [ONNX](https://onnx.ai/), a standard file format for models. An
-ONNX file holds a _graph_: a list of steps, each an _operator_ such as `MatMul`
-(matrix multiply), `Add`, or `Softmax`, each reading the outputs of earlier
-steps. Think of a spreadsheet where every cell is a formula over other cells.
+Models are usually built in Python with PyTorch. To run one somewhere else, you export it
+to [ONNX](https://onnx.ai/), a standard file format for models. An ONNX file holds a
+_graph_, which is a list of steps. Each step is an _operator_, such as `MatMul` (matrix
+multiplication), `Add` or `Softmax`, and reads the outputs of earlier steps. You can
+think of a spreadsheet, where each cell is a formula over other cells.
 
-So an ONNX file is the model's code, not just its numbers. The whole recipe
-from the diagram is in there, written out down to each multiply and add. Here
-are three lines from the attention of GPT-2's first block, with the names
-shortened:
+So an ONNX file is the code of the model, and not only its numbers. Everything in the
+diagram is there, down to each multiplication and addition. For example, these are three
+lines from the attention in GPT-2's first block, with the names shortened:
 
 ```text
 "MatMul_output_0"  = MatMul ("Transpose_output_0", "Transpose_3_output_0")
@@ -152,76 +149,71 @@ shortened:
 "Softmax_output_0" = Softmax <axis = -1> ("Add_1_output_0")
 ```
 
-Each line names its output, the operator, and the outputs it reads. What each
-operator computes is fixed by the ONNX specification, so any program that
-implements the operators can run the model, with no Python and no PyTorch.
+Each line has the name of its output, the operator, and the outputs it reads. The ONNX
+specification defines what each operator computes, so any program that implements the
+operators can run the model, without Python or PyTorch.
 
-Here is how GPT-2's graph begins, in ONNX's text format:
+GPT-2's graph begins like this, in ONNX's text format:
 
 ```text
 torch_jit (int64[batch_size, sequence_length] input_ids, …) => (float[batch_size, sequence_length, 50257] logits, …)
 ```
 
-It names the inputs and outputs and gives their shapes. `batch_size` and
-`sequence_length` are names, not numbers: the file leaves them open. `logits`
-is what we called scores.
+This line gives the names and shapes of the inputs and outputs. `batch_size` and
+`sequence_length` are names, not numbers, because the file leaves them open. `logits` is
+what I called scores.
 
-The graph has 3,095 steps, and here's the surprise: most of them never touch
-the weights. 1,215 are constants, and hundreds more compute _shapes_: "How long
-is the prompt?" "Take that, times 12." PyTorch records the code a model runs,
-and model code asks for sizes all the time, as in `x.view(x.size(0), -1)`. Keep
-this in mind; it comes back later.
+The graph has 3,095 steps, and most of them never touch the weights. 1,215 of them are
+constants, and hundreds more compute _shapes_, such as "how long is the prompt?" and
+"multiply that by 12". That is because PyTorch records the code that a model runs, and
+such code asks for sizes all the time, as in `x.view(x.size(0), -1)`. This will matter
+later.
 
-An ONNX file can carry the weights too, and Hugging Face's export of GPT-2
-does. Loam keeps the two apart. It reads the graph, 3.5 MB of text once the
-weights are taken out, at build time, and the page downloads only the
-checkpoint. Hugging Face ships GPT-2's checkpoint as
-[safetensors](https://huggingface.co/docs/safetensors/): a JSON header, then
-raw bytes. One entry from the header of the file the demo loads:
+An ONNX file can hold the weights as well, and Hugging Face's export of GPT-2 does. Loam
+keeps the two apart. At build time it reads the graph, which is 3.5 MB of text without the
+weights, and the page downloads only the checkpoint. Hugging Face distributes GPT-2's
+checkpoint as [safetensors](https://huggingface.co/docs/safetensors/), which is a JSON
+header followed by raw bytes. This is one entry in the header of the file the demo loads:
 
 ```json
 "transformer.wte.weight": { "dtype": "F32", "shape": [50257, 768], "data_offsets": [0, 154389504] }
 ```
 
-In JavaScript terms: `JSON.parse` the header, then for each entry make a
-`Float32Array` over its bytes. The offsets count from the end of the header.
+In JavaScript, you would read the header with `JSON.parse`, and then make a
+`Float32Array` over the bytes of each entry. The offsets count from the end of the header.
 
-## Two ways to run a model
+## Interpret or compile?
 
-The common way to run an ONNX file is a _runtime_.
-[onnxruntime-web](https://onnxruntime.ai/docs/tutorials/web/), which
-[transformers.js](https://huggingface.co/docs/transformers.js/) uses to run
-models in the browser, loads the graph as data and walks it at run time. For
-each step it calls a built-in _kernel_, a tuned implementation of one operator.
-One runtime runs any model you hand it. You can swap models without rebuilding
-anything. And its kernels have years of tuning behind them, WebGPU included.
+The usual way to run an ONNX file is a _runtime_. For example,
+[transformers.js](https://huggingface.co/docs/transformers.js/) runs models in the browser
+with [onnxruntime-web](https://onnxruntime.ai/docs/tutorials/web/). It loads the graph as
+data and goes through it at run time. For each step, it calls a _kernel_, which is a tuned
+implementation of one operator.
 
-Loam takes the other road: it _compiles_. Given a graph at build time, it writes
-a Wado program that performs exactly that graph's steps and nothing else. If
-you've used a template engine, it's the difference between one that reads
-templates while serving pages and one that turns each template into a
-JavaScript function during the build. Both render the same HTML. They differ in
-when the work happens and what ships.
+Loam is a compiler instead. It reads a graph at build time, and writes a Wado program that
+does exactly the steps of that graph and nothing else. If you have used template engines,
+you may know the same difference there. Some read the templates while serving pages, and
+others turn each template into a JavaScript function at build time. Both render the same
+HTML, but they differ in when the work is done, and in what you ship.
 
-Neither is better in general; they put the work in different places:
+I don't think one is better than the other in general:
 
-- A runtime is one engine for every model. A new model is a new file, not a new
-  build.
-- A compiler needs one build per model. In return, the output contains only the
-  kernels this model uses, and the build itself becomes a place to catch
-  mistakes before anything runs.
+- A runtime is one engine for every model. You can change the model without building
+  anything. Its kernels also have years of tuning behind them, including the ones for
+  WebGPU.
+- A compiler needs a build for each model. On the other hand, the output has only the
+  kernels that the model uses, and the build can find mistakes before anything runs.
 
-The rest of this post is about that last point.
+The rest of this post is mostly about that last point.
 
-## Shapes, checked like TypeScript types
+## Shapes as types
 
-numpy, Python's array library, is dynamic in the way JavaScript is: it checks
-shapes when a line runs. Multiply a 5 × 768 matrix by another 5 × 768 one and
-you get a `ValueError`, since matrix multiplication needs the inner sizes to
-match. That's the good case: the error names the problem.
+numpy, the array library of Python, is dynamic in the same way as JavaScript: it checks
+shapes when a line runs. If you multiply a 5 × 768 matrix by another 5 × 768 matrix, you
+get a `ValueError`, because the inner sizes have to match in a matrix multiplication. This
+is the good case, since the error tells you what is wrong.
 
-numpy also _broadcasts_, which means it stretches a smaller array to fit a
-larger one:
+numpy also has _broadcasting_, which stretches a smaller array to fit a larger one:
 
 ```python
 x = np.ones((5, 1))
@@ -229,34 +221,32 @@ y = np.ones(5)
 (x + y).shape   # (5, 5)
 ```
 
-If `y` was meant to line up with `x`'s rows, you wanted 5 numbers and got 25,
-without a word. Broadcasting is still a feature: it's how you add one bias
-vector to every row without writing a loop. It's the flexibility of a dynamic
-library, much like JavaScript letting `"1" + 1` through.
+If you wanted to add `y` to the rows of `x`, you expected 5 numbers. You got 25, and no
+error. That said, broadcasting is a useful feature. With it, you can add a bias vector to
+every row without writing a loop. It is the flexibility of a dynamic library, much like
+`"1" + 1` in JavaScript.
 
-Loam gives each axis a name and puts the names into the type. A tensor of
-hidden states is a `Tensor<f32, [Batch, Seq, Embed]>`: `f32` numbers, three
-axes, and which axis is which. Here is the matrix multiply kernel, simplified
-(the real one also accepts any number of leading axes):
+Loam gives each axis a name, and puts the names in the type. The hidden states above are a
+`Tensor<f32, [Batch, Seq, Embed]>`: the numbers are `f32`, there are three axes, and you
+can see which is which. This is the kernel for matrix multiplication, simplified (the real
+one also accepts any number of leading axes):
 
 ```wado
 fn matmul<M, K, N>(a: &Tensor<f32, [M, K]>, b: &Tensor<f32, [K, N]>) -> Tensor<f32, [M, N]>
 ```
 
-Read it like a TypeScript generic function. `K` appears in both inputs, so both
-must name the same axis there, and it's gone from the result, because
-multiplying consumes it:
+You can read it like a generic function in TypeScript. `K` is in both inputs, so both must
+have the same axis there. It is not in the result, because the multiplication consumes it:
 
-- `[Seq, Embed]` times `[Embed, Inner]` gives `[Seq, Inner]`.
-- `[Seq, Embed]` times `[Inner, Embed]` doesn't compile: `K` would have to be
-  both `Embed` and `Inner`. It's the same kind of error as passing a `string`
-  where a `number` goes.
+- `[Seq, Embed]` times `[Embed, Inner]` is `[Seq, Inner]`.
+- `[Seq, Embed]` times `[Inner, Embed]` doesn't compile, because `K` would have to be both
+  `Embed` and `Inner`. It is the same kind of error as passing a `string` where a `number`
+  is expected.
 
-## What Loam writes for GPT-2
+## What does Loam generate?
 
-The ONNX file only says `[50257, 768]`; it never says which axis is the
-vocabulary. So the import that runs Loam names the axes, a few patterns at a
-time:
+The ONNX file only says `[50257, 768]`. It doesn't say which axis is the vocabulary. So the
+`use` that runs Loam names the axes, with a pattern for each group of weights:
 
 ```wado
 use gpt2 from "./gpt2.onnxtext" with {
@@ -274,7 +264,7 @@ use gpt2 from "./gpt2.onnxtext" with {
 };
 ```
 
-With those names, here is the function Loam writes for the whole model:
+With these names, Loam generates this function for the whole model:
 
 ```wado
 pub fn forward(
@@ -284,12 +274,12 @@ pub fn forward(
 ) -> Tensor<f32, [Batch, Seq, Vocab]>
 ```
 
-Token ids in, one score per vocabulary entry for every position out.
-`attention_mask` marks which tokens are real; the page passes all ones.
+It takes token ids, and returns a score for each token in the vocabulary at every
+position. `attention_mask` says which tokens are real, and the page passes all ones.
 
-The body is one line per step that survives the build (more on that below), and
-it reads like the diagram. Each name comes straight from the step's name in the
-ONNX graph. Here's "add a row for each position":
+The body has one line for each step that is left after the build, and you can follow it with
+the diagram above. The names come from the names of the steps in the ONNX graph. For
+example, this is "add a row for each position":
 
 ```wado
 let _transformer_Add_output_0 = zip(
@@ -299,26 +289,25 @@ let _transformer_Add_output_0 = zip(
 );
 ```
 
-Most steps are calls like `matmul`, whose signature relates the axes, so the
-Wado compiler checks them. A few, such as reshaping, can't state the relation
-in a signature. Those take the axis names Loam worked out and trust them.
+Most steps are calls to functions like `matmul`, whose signature says how the axes relate,
+so the Wado compiler checks them. A few, such as reshaping, can't say that in a signature.
+For those, the compiler trusts the axis names that Loam worked out.
 
-Code that calls the model uses the names too. It writes `gpt2::Vocab::EXTENT`
-rather than `50257`, so the caller can't disagree with the model about the size
-of the vocabulary.
+The code that calls the model uses the same names. It writes `gpt2::Vocab::EXTENT` instead
+of `50257`, so it can't disagree with the model about the size of the vocabulary.
 
 ## Most of the graph disappears at build time
 
-Remember the steps that compute shapes? Loam runs them during the build. Once
-it knows that the embedding is 768 wide, "take the width, divide by 12" is just
-64, and the step is gone. Three steps out of four vanish this way: of the 3,095,
-about 750 are left in the Wado that Loam writes.
+I wrote above that many steps only compute shapes. Loam runs those during the build. Once
+it knows that the embedding is 768 wide, "take the width and divide it by 12" is just 64,
+and the step is gone. Three out of four steps disappear this way: of the 3,095, about 750
+are left in the generated Wado.
 
-The prompt's length is the one size the build can't know. Loam carries it as a
-name, `sequence_length`, through every step that uses it. Sometimes a step needs
-a fact about it that the build can't prove. The attention mask has 1,024 rows,
-so slicing it to the prompt only works if `sequence_length` is at most 1,024.
-Loam turns each such fact into a check at the top of `forward`:
+The one size the build can't know is the length of the prompt. Loam keeps it as a name,
+`sequence_length`, through every step that uses it. Sometimes a step needs something to be
+true of it that the build can't prove. For example, the mask of the attention has 1,024
+rows, so cutting it to the length of the prompt only works if `sequence_length` is at most
+1,024. Loam turns each of these conditions into a check at the top of `forward`:
 
 ```wado
 refuse(unmet(
@@ -327,38 +316,35 @@ refuse(unmet(
 ));
 ```
 
-`unmet` fails when the number is negative: here, when the prompt is longer than
-1,024 tokens. The message names the step that needed the fact. GPT-2's `forward`
-starts with five of these checks, all before the first kernel runs.
+`unmet` fails when the number is negative, that is, when the prompt is longer than 1,024
+tokens. The message has the name of the step that needs the condition. `forward` begins
+with five of these checks for GPT-2, and they all run before the first kernel.
 
-## Checking the weights twice
+Loam also checks the checkpoint against the graph, twice:
 
-Loam checks the checkpoint against the graph too, at two moments:
+- At build time, it reads only the header of the safetensors file, and checks the shape of
+  every tensor against the graph.
+- At load time, the generated loader checks the bytes it is given, because they may come
+  from a different file.
 
-- At build time, Loam reads the safetensors header, only the header, and checks
-  every tensor's shape against the graph.
-- At load time, the generated loader checks the bytes it is actually given,
-  since those needn't come from the same file.
-
-A mismatch names the tensor and the axis. From Loam's tests on a small GPT-2:
+If something doesn't match, the error has the name of the tensor and the axis. This one is
+from Loam's tests on a small GPT-2:
 
 ```text
 transformer.wte.weight: axis Embed is 64 in the checkpoint and 32 in the graph
 ```
 
-## The build runs in a sandbox
+By the way, Loam runs in a sandbox. It is a generator for _Kiln_, which is how Wado runs
+code at build time. Kiln runs every generator as Wasm, and a generator can't access your
+files or the network, except for the inputs that the `use` names. In most ecosystems, a
+build script has all of your permissions. I think the difference matters when the input is
+a model file from the internet.
 
-Loam is a _Kiln generator_. Kiln is how Wado runs code at build time, and it
-runs every generator as Wasm, with no access to your files or the network
-beyond the inputs the import names. A build script in most ecosystems runs with
-all of your permissions. That matters when the input is a model file downloaded
-from the internet.
+## How does it run in the browser?
 
-## Running it in the browser
-
-Loam's GPT-2 example is a small library: the tokenizer, and a `Model` that
-loads a checkpoint and picks the next token. The page wraps it in about 50
-lines of Wado, which export the three functions the worker calls:
+Loam's GPT-2 example is a small library. It has the tokenizer, and a `Model` that loads a
+checkpoint and picks the next token. The page wraps it in about 50 lines of Wado, which
+export the functions that the worker calls:
 
 ```wado
 export fn load(checkpoint: ByteList) -> Result<(), String> { … }
@@ -366,56 +352,60 @@ export fn encode(text: String) -> List<i32> { … }
 export fn next_token(ids: List<i32>) -> i32 { … }
 ```
 
-`load` takes bytes, not a file path. That's why the same library runs from the
-command line, where a program reads the file from disk, and in the page, where
-the worker fetches it.
+`load` takes bytes, not the path of a file. So the same library works on the command line,
+where the program reads the file from the disk, and in the page, where the worker downloads
+it.
 
-The worker does the rest, off the main thread:
+The worker does the rest, outside the main thread:
 
-1. It transpiles the component into an ES module with jco, right in the browser.
-2. Meanwhile, it downloads Hugging Face's `model.safetensors` with a progress
-   bar, and checks its SHA-256 with `crypto.subtle`.
-3. It converts the file to the layout the graph expects. The two differ in two
-   ways, and a plain JavaScript function fixes both:
-   - Hugging Face names the tensors without the graph's `transformer.` prefix.
-   - Hugging Face scores the output with the token table itself. The graph
-     wants a copy of it with rows and columns swapped.
-4. It hands the bytes to `load`, then runs the loop from the start of this post.
+1. It converts the Wasm component into an ES module with
+   [jco](https://github.com/bytecodealliance/jco), in the browser.
+2. At the same time, it downloads `model.safetensors` from Hugging Face with a progress bar,
+   and checks its SHA-256 with `crypto.subtle`.
+3. It converts the file to the layout that the graph expects, with a plain JavaScript
+   function. There are two differences. Hugging Face's names don't have the `transformer.`
+   prefix that the graph has. And Hugging Face computes the scores from the token table
+   itself, while the graph wants a copy of it with the rows and columns swapped.
+4. It passes the bytes to `load`, and then runs the loop I showed at the beginning.
 
-## How we know the numbers are right
+## Are the numbers right?
 
-A model that returns wrong numbers still returns numbers, so Loam is tested
-against onnxruntime's answers. Every operator Loam supports has small test
-models, each built through Loam and run, with the result compared to
-onnxruntime's. ONNX's own test models, which ship with their
-expected outputs, run the same way. And GPT-2, built through Loam, picks the
-same tokens onnxruntime picks for the same prompt.
+A model that computes wrong numbers still returns numbers, so we compare Loam's answers with
+onnxruntime's. Every operator that Loam supports has small test models, and each is compiled
+with Loam, run, and compared. We run ONNX's own test models too, which come with their
+expected outputs. And GPT-2, compiled with Loam, picks the same tokens as onnxruntime for the
+same prompt.
 
-## Where it stands
+## What is still missing?
 
-The demo shows the design working on a real model. It doesn't show speed.
+The demo shows that the design works on a real model. It doesn't show speed:
 
-- It runs on the CPU only.
-- It has no _KV cache_ yet. To write the 9th token, the model reruns over
-  tokens 1 to 8 from scratch, though it already did most of that work for the
-  8th. Generation gets slower as the text grows, and you'll feel it.
-- It downloads 548 MB and needs a few GB of memory, and Chrome or Chromium 137+
-  for JavaScript Promise Integration (JSPI).
+- It runs only on the CPU.
+- It has no _KV cache_ yet. To write the 9th token, the model computes tokens 1 to 8 from the
+  beginning, though it already did most of that for the 8th. So it gets slower as the text
+  gets longer, and you will notice it.
+- It downloads 548 MB and needs a few GB of memory. It also needs Chrome or Chromium 137+, for
+  JavaScript Promise Integration (JSPI).
 
-The CPU path exists to get the answers right. Speed is a question for the
-WebGPU backend, and that's when we'll measure it.
+The CPU backend is there to get the answers right. Speed is for the WebGPU backend, and we will
+measure it then.
 
-## What's next
+This is what we plan to do next:
 
-- A KV cache: GPT-2's graph already returns what its attention computed for
-  each token, and ONNX exports a second graph that takes it back, so each step
-  computes only the new token.
-- WebGPU: a second backend that runs the kernels on the GPU.
-- int4 weights: 4 bits per weight instead of 32, which shrinks the weights
-  toward an eighth of today's download.
-- More models: built-in axis names for common model families such as Llama, so
-  an import no longer lists them by hand.
+- **A KV cache.** GPT-2's graph already returns what its attention computed for each token. ONNX
+  exports a second graph that takes this back, so each step computes only the new token.
+- **WebGPU.** This is a second backend, which runs the kernels on the GPU.
+- **int4 weights.** They have 4 bits per weight instead of 32, so the download becomes close to
+  an eighth of today's.
+- **More models.** Loam will know the axis names of common model families, such as Llama, so you
+  won't have to list them in the `use`.
 
-Try the [demo](https://wado-lang.org/gpt2/), read
-[`package-loam`](https://github.com/wado-lang/wado/tree/main/package-loam), or
-see the design in [WEP: Loam](https://github.com/wado-lang/wado/blob/main/docs/wep-2026-09-20-loam.md).
+## Summary
+
+Loam compiles an ONNX model into Wado source code. The axes of the tensors are in the types, so
+the build finds many mistakes that you would otherwise find at run time, or never. GPT-2 runs in
+the browser this way. It is slow for now, but its answers are right.
+
+You can try [the demo](https://wado-lang.org/gpt2/). The source is in
+[`package-loam`](https://github.com/wado-lang/wado/tree/main/package-loam), and the design is in
+[WEP: Loam](https://github.com/wado-lang/wado/blob/main/docs/wep-2026-09-20-loam.md).

@@ -3,195 +3,213 @@
     "title": "The Untrodden Path: Building a Language with Coding Agents",
     "date": "2026-07-16",
     "author": "FUJI Goro",
-    "description": "In January 2026 I started building a programming language with 100% agentic coding. Six months and ~1,450 pull requests later, the largest program written in it beats ANTLR4, in a language no model was ever trained on.",
+    "description": "In January 2026 I started building a programming language with 100% agentic coding. This post covers how the first six months and about 1,450 pull requests went, how the agents and I work together, and Gale, the largest program written in the language so far.",
     "tags": [],
     "index": true
 }
 ---
 
-In January 2026 I started building a programming language. Six months on, I
-still haven't written any of the compiler myself: it's 100% agentic coding.
+I started building Wado in January 2026, and it is 100% agentic coding. Six months
+and about 1,450 merged pull requests later, I still haven't written any of the
+compiler myself. Coding agents wrote every line of it. I steered them from my
+phone, in the gaps of a day with two small kids, and wrote only some sample
+programs and a few tests.
 
-Wado is a Rust-like, statically-typed, garbage-collected language for
-WebAssembly's Component Model. Coding agents wrote every line; I steered from my
-phone, in the gaps of a day with two small kids, contributing sample programs
-and the odd test, nothing more. About 1,450 merged PRs later, the largest
-program in Wado is **Gale**, an ANTLR4-compatible parser generator whose parser
-runs roughly **80× faster** than ANTLR4's own Java on the same SQLite grammar.
+The largest program written in Wado so far is Gale, a parser generator compatible
+with ANTLR4. On the same SQLite grammar, the parser it generates runs about 80
+times faster than ANTLR4's own in Java. The agents wrote Gale, too.
 
-The part I still can't get over: no model was ever trained on Wado. It didn't
-exist before this year. Every line of Gale is written in a language the agents
-learned on the spot, from the compiler's own error messages and a spec we wrote
-as we went. Large software, in a language unknown to the machine writing it.
+What still surprises me is that no model was ever trained on Wado, because the
+language didn't exist before this year. The agents learned it on the spot, from the
+compiler's error messages and from a specification we wrote as we went.
 
-## I like languages more than I like programming
+In the first half of this post, I look back at how the six months went. In the
+second half, I explain how the agents and I work together, what is still unsolved,
+and what Gale is. For the language itself, see [the first post](/blog/hello.html).
 
-I love programming languages: not just writing in them but looking at them, the
-way some people love buildings they'll never live in. I read grammars for fun.
+## Why did I start?
 
-Programming is my day job (I run engineering at a startup), but languages were
-the hobby on the side. Then the kids arrived and even that stopped. So earlier
-this year, half out of curiosity, I opened a coding agent with one thought:
-design my ideal language. Something like Rust but easier, as easy to reach for
-as TypeScript, fitted to this exact moment. Not just targeting Wasm, but taking
-it as the ground the whole design stands on.
+I love programming languages. I like writing in them, but I also like just looking
+at them, and I read grammars for fun.
 
-I expected nothing to come of it. Three weeks later I had a working compiler.
+Programming is my day job, and languages were my hobby. Then the kids were born,
+and I had no time even for the hobby. So early this year, half out of curiosity, I
+opened a coding agent and tried to design my ideal language: something like Rust
+but easier, as easy to reach for as TypeScript, and designed for Wasm from the
+start rather than with Wasm as one of its targets.
 
-## The future showed up early
+I didn't expect anything to come of it. Three weeks later, I had a working
+compiler.
 
-That speed is not normal. I've built toy compilers the slow way; this was not
-that.
+I have built toy compilers by hand before, and this speed is not normal. We would
+discuss the specification, such as whether an assignment copies or aliases, or how
+effects appear in a signature. Then working code appeared, and there was more of it
+every morning. Alone, it would have taken me a year. This took a few weeks of
+subway rides and spare minutes. I thought that the future had arrived early.
 
-The loop was intoxicating. We'd argue about the spec (should assignment copy or
-alias? how do effects thread through a signature?), then working code would
-appear, and more the next morning, and more the morning after. Much of it was
-bad. It didn't matter. Something I'd have given a year to alone was taking shape
-over a few weeks of subway rides and stolen minutes. The thought landed flat and
-certain: the future showed up early.
+## Was the code any good?
 
-## It worked, and it was awful
+No, much of it was bad. This was the era of Opus 4.6, and some of the code was the
+worst I have ever merged.
 
-This was the Opus 4.6 era, and some of the code was the worst I have ever
-merged. Not because the model was dim; in a design argument it plainly knew more
-about compilers than I do. But ask it to _implement_, and you got things like
-this: I said "add a `len` method to arrays," and it hardcoded the string `"len"`
-into the code generator. The test passed. It also generalized to nothing: the
-moment you wanted `capacity`, the trick fell apart. Reams of code green and
-hopeless at once.
+The model was not stupid. In a design discussion, it clearly knew more about
+compilers than I do. Implementation was another matter. For example, I once asked
+it to add a `len` method to arrays, and it hardcoded the string `"len"` in the code
+generator. The test passed, but the trick was useless as soon as we wanted
+`capacity`. In other words, a lot of the code passed its tests and was still
+hopeless.
 
-I kept going. Watching a language processor come to life day over day was fun
-enough that the mess felt like a tax worth paying. I didn't know yet that most
-of the next six months would go to paying it down.
+Still, I kept going, because it was fun to watch a language processor grow day by
+day. I didn't know yet that most of the six months would go into cleaning up.
 
-## Nine parts refactoring
+## Most of the work is refactoring
 
-By January 30, week four, `codegen.rs` had swollen to 15,579 lines. Everything
-lived in it, and every change got slower than the last. This is where a solo
-hobby project usually dies; instead it became the rhythm of the whole project:
-grow, choke, re-architect, again and again.
+On January 30, in the fourth week, `codegen.rs` reached 15,579 lines. Everything
+was in that file, and every change was slower than the last. I think this is where
+many hobby projects end. In our case, we redesigned it, and since then the project
+has repeated the same cycle: it grows, it gets stuck, and we redesign it.
 
-The IR story tells it best. First came **TIR**, a typed IR between the AST and
-codegen; easy, in by week two. Then **WIR**, a Wasm-level IR to get codegen out
-of the raw-encoder business: the first attempt merged February 13 and was
-reverted February 14, lasting a day. We wrote a design doc, switched to a
-strangler-fig migration (wrap the old path, replace it from inside), and landed
-it for real. Months later came **NIR**, born as a literal copy of TIR then made
-different by subtraction, deleting every node the optimizer didn't need.
+The history of the compiler's intermediate representations (IRs) shows this well:
 
-Then NIR's turning point, and the hardest thing in the project: rebuilding the
-optimizer around a **value graph** with a worklist rewrite engine. One session,
-about a week, 107 commits. For most of it I had no idea whether it would pay
-off, so we pushed until the shape was undeniable and only then merged. Harder
-than WIR, and worth it: the optimizer stopped being a pile of passes and became
-something you can reason about.
+- **TIR** is a typed IR between the AST and the code generator. It was easy, and it
+  was in by the second week.
+- **WIR** is an IR close to Wasm, which keeps the code generator from writing raw
+  Wasm directly. We merged the first attempt on February 13 and reverted it on
+  February 14. Then we wrote a design document, and replaced the old path little by
+  little from the inside. That one stayed.
+- **NIR** came months later, and is for the optimizer. It started as a literal copy
+  of TIR, and we then deleted every node the optimizer didn't need.
 
-Today `codegen.rs` is a thin orchestrator with no complex logic left. The god
-file came apart by responsibility: typing into TIR, optimization into NIR, Wasm
-assembly into WIR, each piece separable, testable, small enough to hold in your
-head. Across ~11,000 commits, only a small fraction adds a feature; the rest is
-refactoring, fixing, optimizing, documenting. People ask what steering agents
-feels like; it feels like that ratio.
+The hardest part of the project came after that, when we rebuilt the optimizer on
+NIR around a _value graph_, with a rewrite engine driven by a worklist. It took one
+session of about a week and 107 commits. For most of that week, I had no idea
+whether it would pay off, so we didn't merge it until we were sure of the design.
+It was harder than WIR, but it was worth it. The optimizer used to be a pile of
+passes, and now I can reason about it.
 
-## Make the artifact visible, then argue with it
+Today, `codegen.rs` only coordinates the other parts and has no complex logic of its
+own. Typing is in TIR, optimization is in NIR, and Wasm assembly is in WIR. Each
+part can be tested separately, and is small enough to understand.
 
-None of this works if you can't _see_ what the agents produced. The single best
-investment in the project was making compiler output inspectable and diffable,
-early.
+There are about 11,000 commits so far, and only a small fraction of them add a
+feature. The rest are refactoring, fixes, optimization and documentation. If you
+wonder what it is like to steer agents, I think that ratio is a good answer.
 
-`wado dump`, which prints the AST, TIR, NIR, or WIR of any program, landed on
-day 8. On day 11 we started committing **golden files**: the WIR of every test
-fixture, unparsed into readable text, checked into git. There are 1,332 now.
-Change the compiler and the diff shows exactly what the generated code did in
-response. That diff is where the agents and I actually talk. rustc has tools
-like this; every compiler does. The difference is that here they're
-load-bearing: they turn "the agent claims" into "we both looked."
+## How do I check what the agents did?
 
-`wado test` got the same treatment, tuned for a reader who can't watch a
-scrollbar. It prints a one-line digest every five seconds
-(`45/57 files · 1077 tests, 0 failed · ETA ~9s`), so tailing two lines tells you
-everything. It accounts compile, load, and test as separate phases, so a failure
-localizes itself: did the build break, or the behavior? From its own output: the
-stdlib's 1,559 assertions run in 5 CPU-seconds; compiling the 57 files takes 62.
-The inner loop is the compiler.
+I can't read everything the agents write, so I need some other way to see what they
+did. The best investment in this project was to make the compiler's output easy to
+inspect and to diff, early on.
 
-Around this grew thirteen **skills**, standing documents the agents load per
-task: how to debug the optimizer, how to profile guest Wasm, what "done" means
-before a PR. Written with the agents, for the agents, out of whatever we got
-burned by that week.
+- **`wado dump`** prints the AST, TIR, NIR or WIR of any program. We added it on day
+  8.
+- **Golden files** hold the WIR of every test fixture as readable text, and are
+  committed to git. We started them on day 11, and there are 1,332 of them now. When
+  the compiler changes, the diff shows exactly how the generated code changed.
 
-The models, subjectively: 4.7 felt like 4.6; Opus 4.8 is visibly smarter, and
-writes comments like it's paid by the word. The project rule literally says
-"Comments: don't write them," yet there are 181 commits trimming comments
-anyway. Fable 5, pointed at the codebase and told to find code smells, finds
-them in heaps. Different models, different jobs.
+The agents and I talk over that diff. By the way, this is not a new idea: rustc has
+similar tools, and so do most compilers. With agents, though, they matter more. An
+agent may claim that a change is fine, but with the diff we can both look.
 
-## Phones, containers, and nowhere to put packages
+`wado test` is designed for agents as well, since they can't watch a progress bar.
+It prints one line every five seconds, so the last two lines of the output are
+enough to know the state:
 
-Almost all of this happens in Claude Code on the web, from a phone. Full months
-run between 190 and 279 merged PRs. That's the good news.
+```
+45/57 files · 1077 tests, 0 failed · ETA ~9s
+```
 
-The bad news: cloud sessions are ephemeral in ways that bite. Containers restart
-at random, and a forty-minute test run evaporates, uncommitted diffs with it.
-You learn to commit early and often the way sailors learn about weather.
+It also reports compiling, loading and testing as separate phases, so you can tell
+whether the build broke or the behavior did. The numbers are interesting, too. The
+1,559 assertions of the standard library run in 5 seconds of CPU time, while
+compiling its 57 files takes 62 seconds. In other words, when we wait for tests, we
+are mostly waiting for the compiler.
 
-The worse news is distribution. In these sandboxed environments GitHub Releases
-are effectively unreachable; installing tools from them just doesn't work. I
-don't blame anyone: GitHub is a business, and the era of using it as everyone's
-free CDN was always going to end. But for a newborn language it's a real
-problem: where do packages live? Wado's original design used git repos as the
-primary library registry, and that design can't resolve dependencies from inside
-a web session. The workaround that works is OCI: publish libraries as Wasm
-Component Model binaries to a container registry, fetch them from anywhere. This
-blog is built by a Wado program that consumes its Markdown renderer that way.
-The catch: a component boundary only speaks Component Model types, fine for
-`render(string) -> html` and awkward for anything richer. Distribution for new
-languages in the agentic era is unsolved, and I feel it weekly.
+We also have thirteen _skills_, which are documents an agent loads for a particular
+task: how to debug the optimizer, how to profile the generated Wasm, or what has to
+be done before a pull request. We wrote them together, mostly right after something
+went wrong.
 
-## Gale, or the untrodden path twice over
+As for the models, this is only my impression. Opus 4.7 felt the same as 4.6. Opus
+4.8 is clearly smarter, but it writes too many comments. The project rule says
+"Comments: don't write them", and we have 181 commits that trim comments anyway.
+Fable 5 is good at finding code smells: if you ask it to look for them, it finds a
+lot. So I use different models for different jobs.
 
-**Gale** is an ANTLR4-compatible parser generator written in Wado: feed it a
-`.g4` grammar, get a parser and a syntax highlighter. At 48,000 lines of source
-it is by far the largest Wado program in existence, roughly ten times the next.
-And it is fast. On the same SQLite grammar and input, benchmarked side by side:
+## What is still a problem?
 
-- Parsing: about **80× faster** than ANTLR4's own Java parser; within 1.5× of
-  hand-written `sqlparser-rs`.
-- Highlighting: faster than tree-sitter (native and Wasm), Lezer, and Shiki. The
-  only thing ahead is Prism, which doesn't parse (it's regex). Among
-  highlighters that build a real syntax tree, Gale sits first.
-- Generating: about **3.5×** faster than ANTLR4 at producing a parser from the
-  same grammar.
+I do almost all of this in Claude Code on the web, from my phone. In a full month,
+we merge between 190 and 279 pull requests, so it clearly works. That said, there
+are two problems.
 
-Full numbers, grammars, inputs, and how each contender was measured (ANTLR4
-JIT-warmed to steady state, JVM startup excluded) are in the
-[benchmark README](https://github.com/wado-lang/wado/blob/main/benchmark/README.md).
+The first is that a cloud session is ephemeral. A container can restart at any time,
+and then a forty-minute test run is lost, along with everything that wasn't
+committed. This is not serious enough to be a blocker, as long as you commit early
+and often.
 
-The asterisk: Gale still diverges from ANTLR4 on real grammars. The SQLite test
-suite pins several known differences, and there are surely more. It's not yet a
-complete comparison, but it's a real one, and a gap this size isn't the kind a
-few bugs explain away.
+The second is how to distribute packages, and this one is harder. In these
+sandboxes, GitHub Releases are effectively unreachable, so you can't install a tool
+from there. I don't blame anyone for this. GitHub is a business, and it couldn't be
+a free CDN for everyone forever. But a new language needs a place for its packages.
+Wado was originally designed to use git repositories as its main registry, and such
+dependencies can't be resolved from inside a web session.
 
-Gale even accepts a few grammars ANTLR4 rejects, but only where the meaning is
-uniquely determined, never by guessing. A parser generator with opinions.
+What does work is OCI, the standard behind container registries. You publish a
+library to a registry as a Component Model binary, and can then fetch it from
+anywhere. This blog gets its Markdown renderer that way. On the other hand, only
+Component Model types can cross the boundary of a component. That is fine for a
+function like `render(string) -> html`, but awkward for a richer API. So I think
+package distribution for a new language isn't solved yet in the era of agents, and I
+run into it every week.
 
-Step back: a 48K-line piece of systems software, in a language that didn't exist
-a year ago, written entirely by agents that had never seen it, while fighting
-WasmGC performance cliffs down to a flat CST that took the highlighter past
-tree-sitter. If someone had described this to me in 2024 I'd have smiled
-politely.
+## So what is Gale?
 
-## The hobby that came back
+Gale is a parser generator compatible with ANTLR4, written in Wado. You give it a
+`.g4` grammar, and it generates a parser and a syntax highlighter. It has 48,000
+lines of source, about ten times as many as the next largest Wado program.
 
-I still haven't written a line of the compiler. At this point I don't think I
-ever will, and I've stopped finding that strange. My job turned out to be taste:
-which design survives the argument, which 15,000-line success is actually a
-failure, when to stop a week-long rewrite and when to let it run.
+It is also fast. These are the results as of July 2026:
 
-The hobby I thought I'd lost to fatherhood came back in a form I didn't expect:
-conversations in stolen minutes that compile. Wado is young, Gale has bugs, the
-package story is unsolved. But the path is open and barely walked. That's the
-fun part.
+- **Parsing**: about 80 times faster than ANTLR4's own Java parser, on the same
+  SQLite grammar and input. `sqlparser-rs`, which is written by hand in Rust, is
+  still ahead, by less than 1.5 times.
+- **Highlighting**: faster than tree-sitter (both native and Wasm), Lezer and Shiki.
+  Only Prism is faster, and Prism uses regular expressions and doesn't parse. Among
+  the highlighters that build a real syntax tree, Gale is the fastest.
+- **Generating a parser**: about 3.5 times faster than ANTLR4, from the same
+  grammar.
 
-Code: [wado-lang/wado](https://github.com/wado-lang/wado). Docs and this blog
-are built with Wado itself.
+For ANTLR4, we warmed up the JIT to a steady state and excluded the startup of the
+JVM. The [benchmark README](https://github.com/wado-lang/wado/blob/main/benchmark/README.md)
+describes the grammars, the inputs and how we measured each program. It is updated
+as we go, so the numbers there may differ from these.
+
+It wasn't fast from the start. WasmGC has some performance cliffs, and we had to work
+around them. In the end, we changed the concrete syntax tree to a flat
+representation, and that is what made the highlighter faster than tree-sitter.
+
+There is a caveat. Gale still behaves differently from ANTLR4 on some real grammars.
+The SQLite test suite records several known differences, and there are surely more.
+So the comparison isn't complete yet. Still, I don't think a few bugs can explain a
+gap this large.
+
+As an aside, Gale also accepts a few grammars that ANTLR4 rejects, but only when the
+meaning is uniquely determined. It never guesses.
+
+## Summary
+
+In six months, coding agents wrote a compiler, and then a 48,000-line parser
+generator in a language they had never seen. If you had told me this in 2024, I
+wouldn't have believed it. Most of the work was not adding features but refactoring,
+and what made it possible was being able to see what the agents had done.
+
+I still haven't written a line of the compiler, and I probably never will. That no
+longer feels strange to me. My job is to make the decisions: which design to choose,
+when 15,000 lines of working code are in fact a failure, and when to stop a rewrite
+that has taken a week, or let it continue.
+
+I thought I had lost this hobby when I became a parent, and it came back in a form I
+didn't expect. Wado is young, Gale has bugs, and package distribution isn't solved.
+But few people have tried this path yet, and that is why it is fun.
+
+The code is at [wado-lang/wado](https://github.com/wado-lang/wado).
