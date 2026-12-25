@@ -1,5 +1,5 @@
-// Bundle the playground page: src/app.js (+ Monaco) → app.js/app.css, the
-// landing page's live snippet: src/landing.js → landing.js/landing.css, plus
+// Bundle the playground page: src/app.js (+ Monaco) → app.js/app.css, the live
+// snippet of other pages: src/landing.js → landing.js/landing.css, plus
 // Monaco's editor worker. Outputs land in playground/ next to index.html and
 // are gitignored; `mise run playground-build` runs this.
 

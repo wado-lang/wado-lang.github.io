@@ -185,91 +185,6 @@
   .tok-kw  { color: #7a1c1c; }
   .tok-str { color: #2f5a2f; }
   .tok-fn  { color: #1a1a1a; font-weight: 600; }
-  /* A snippet as wado lsp sees it: semantic tokens, inlay hints, hover tips. */
-  .lsp-snippet { position: relative; }
-  .st-comment { color: #6b665b; font-style: italic; }
-  .st-keyword { color: #7a1c1c; }
-  .st-string { color: #2f5a2f; }
-  .st-number { color: #8a4b08; }
-  /* The live editor draws its theme from these, and Monaco knows only bold. */
-  .st-function, .st-method { color: #1a1a1a; font-weight: bold; }
-  .st-type, .st-interface, .st-struct, .st-enum, .st-class,
-  .st-typeParameter { color: #1f4e79; }
-  .st-namespace { color: #5b3a7a; }
-  .lsp-hover { cursor: help; border-radius: 2px; }
-  .lsp-hover:hover, .lsp-hover:focus { background: #ece5d6; outline: none; }
-  /* The live editor lays itself out from these. Monaco rounds sizes to whole
-     pixels and spaces a hint as it does, so they are set in its terms. */
-  .lsp-snippet .lsp-code { font-size: 15px; line-height: 24px; }
-  .lsp-snippet .lsp-code code { font-size: inherit; }
-  .lsp-inlay {
-    font-size: 12px;
-    line-height: 1; /* inside the code's line box, as Monaco keeps it */
-    color: #8a857a;
-    background: #ece7dc;
-    border-radius: 3px;
-    padding: 0 3px;
-    user-select: none;
-  }
-  .lsp-pad-left { margin-left: 4px; }
-  .lsp-pad-right { margin-right: 4px; }
-  .lsp-tip {
-    position: absolute;
-    z-index: 10;
-    max-width: 34rem;
-    background: var(--paper);
-    border: 1px solid var(--rule);
-    border-radius: 4px;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-    padding: 0.1rem 0.75rem;
-    font-size: 0.85rem;
-    line-height: 1.5;
-  }
-  .lsp-tip pre { margin: 0.4rem 0; padding: 0; border-left: 0; background: transparent; }
-  /* A tip's code is highlighted by Sheaf's Markdown, in gale-highlight-wado's classes. */
-  .lsp-tip .keyword { color: #7a1c1c; }
-  .lsp-tip .type { color: #1f4e79; }
-  .lsp-tip .string { color: #2f5a2f; }
-  .lsp-tip .comment { color: #6b665b; font-style: italic; }
-  /* Run turns the snippet live: an editor on the real wado-lsp, and its output. */
-  .lsp-snippet .lsp-code { margin-bottom: 0; }
-  .lsp-editor { margin: 1.1rem 0 0; border-left: 3px solid var(--rule); }
-  .lsp-run {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    margin: 0.5rem 0 1.1rem;
-  }
-  .lsp-run button {
-    font-family: var(--mono, "JetBrains Mono", Menlo, Consolas, monospace);
-    font-size: 0.8rem;
-    letter-spacing: 0.04em;
-    padding: 0.35em 0.9em;
-    color: var(--ink);
-    background: var(--paper);
-    border: 1px solid var(--rule);
-    border-radius: 3px;
-    cursor: pointer;
-  }
-  .lsp-run .run-btn { color: var(--paper); background: var(--accent); border-color: var(--accent); }
-  .lsp-run button:disabled { opacity: 0.5; cursor: default; }
-  .lsp-status { color: var(--ink-faint); font-size: 0.85rem; flex: 1; min-width: 0; }
-  /* Progress, not prose: one line, cut short, so a long phase moves nothing.
-     Everything else in the status is read, and shown whole. */
-  .lsp-status.progress { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lsp-status.err { color: var(--accent); }
-  /* `--lines` is how many lines the snippet prints, kept free from the start so
-     its output moves nothing. The line is whole pixels, so the two agree. */
-  .lsp-output {
-    margin-top: 0;
-    white-space: pre-wrap;
-    line-height: 24px;
-    min-height: calc(var(--lines, 1) * 24px + 2rem);
-  }
-  #landing-effects { --lines: 2; }
-  #landing-serde, #landing-match, #landing-template { --lines: 3; }
-  .lsp-output .err { color: var(--accent); }
-  .lsp-output .dim { color: var(--ink-faint); }
 
   table {
     width: 100%;
@@ -376,6 +291,8 @@
     .hero h1 { white-space: nowrap; font-size: 2.2rem; }
   }
 </style>
+<link rel="stylesheet" href="/assets/snippet.css" />
+<script type="module" src="/assets/snippet.js"></script>
 </head>
 <body>
 <header class="topnav">
@@ -562,7 +479,7 @@ install -m 755 "${ASSET%.tar.gz}/wado" ~/bin/wado</code></pre>
 <p>Then write a program and run it:</p>
 
 <pre class="copyable"><code>cat &gt; hello.wado &lt;&lt;'EOF'
-#!/usr/bin/env wado run
+#!/usr/bin/env -S wado run
 use { println, Stdout } from "core:cli";
 
 export fn run() with Stdout {
@@ -638,82 +555,6 @@ wado run hello.wado</code></pre>
 </main>
 
 <script>
-  // A baked snippet's hover tip: shown under the name the pointer or focus is on.
-  (function () {
-    var shown = null;
-    function hide() {
-      if (shown) { shown.hidden = true; shown = null; }
-    }
-    function show(name) {
-      var tip = document.getElementById(name.dataset.tip);
-      if (!tip) return;
-      hide();
-      var box = name.closest(".lsp-snippet");
-      var at = name.getBoundingClientRect();
-      var origin = box.getBoundingClientRect();
-      tip.hidden = false;
-      tip.style.left = (at.left - origin.left) + "px";
-      tip.style.top = (at.bottom - origin.top + 4) + "px";
-      shown = tip;
-    }
-    document.querySelectorAll(".lsp-hover").forEach(function (name) {
-      name.addEventListener("mouseenter", function () { show(name); });
-      name.addEventListener("focus", function () { show(name); });
-      name.addEventListener("mouseleave", hide);
-      name.addEventListener("blur", hide);
-    });
-  })();
-
-  // Run loads the playground's toolchain, which runs the snippet and turns it
-  // into an editor on the real language server. Until then the page loads none
-  // of it.
-  (function () {
-    document.querySelectorAll(".lsp-snippet").forEach(function (snippet) {
-      var runButton = snippet.querySelector(".run-btn");
-      var stopButton = snippet.querySelector(".stop-btn");
-      var statusEl = snippet.querySelector(".lsp-status");
-      var outputEl = snippet.querySelector(".lsp-output");
-      var loading = false;
-      // As the bundle's `setStatus` does: `kind` is "err", "progress" or "".
-      function setStatus(text, kind) {
-        statusEl.textContent = text;
-        statusEl.classList.toggle("err", kind === "err");
-        statusEl.classList.toggle("progress", kind === "progress");
-      }
-      // Tell the analytics how a Run ended, if the reader accepted them: there is
-      // no `gtag` otherwise.
-      function report(result, details) {
-        if (window.gtag) window.gtag("event", "run_snippet", Object.assign({ snippet: snippet.id, result: result }, details));
-      }
-      runButton.addEventListener("click", function () {
-        if (loading) return;
-        if (typeof WebAssembly.Suspending !== "function") {
-          report("unsupported");
-          setStatus("Running needs a JSPI-capable browser — Chrome or Chromium 137+.", "err");
-          return;
-        }
-        loading = true;
-        runButton.disabled = true;
-        setStatus("loading the compiler…", "progress");
-        var css = document.createElement("link");
-        css.rel = "stylesheet";
-        css.href = "/playground/landing.css";
-        document.head.appendChild(css);
-        import("/playground/landing.js").then(function (toolchain) {
-          return toolchain.goLive(snippet, {
-            runButton: runButton, stopButton: stopButton, statusEl: statusEl, outputEl: outputEl, report: report,
-          });
-        }).catch(function (err) {
-          console.error(err);
-          report("load_failed");
-          setStatus("could not load the compiler", "err");
-          runButton.disabled = false;
-          loading = false;
-        });
-      });
-    });
-  })();
-
   (function () {
     function copyText(text) {
       if (navigator.clipboard && navigator.clipboard.writeText) {

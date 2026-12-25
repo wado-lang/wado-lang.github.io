@@ -3,6 +3,7 @@ use args from "core:args";
 use json from "core:json";
 use { Router } from "core:router";
 
+// #region
 struct Order {
     id: i32,
     qty: i32 = 1,
@@ -25,3 +26,4 @@ export fn run() with Stdout {
         println(`${c:?}`);
     }
 }
+// #endregion

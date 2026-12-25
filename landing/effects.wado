@@ -1,5 +1,6 @@
 use { println, Stdout } from "core:cli";
 
+// #region
 interface Clock {
     fn now() -> i64;
 }
@@ -26,3 +27,4 @@ export fn run() with Stdout {
         println(stamp("close"));
     };
 }
+// #endregion

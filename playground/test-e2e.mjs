@@ -3,12 +3,12 @@
 // ready, run the default program, diagnostics on a type error, hover. Then the
 // landing page's live snippets: nothing heavy until Run, which runs a snippet
 // and turns it into an editor that looks as the baked code did, and runs it
-// again once edited.
+// again once edited. Then a post's program, which is such a snippet too.
 //
 // Usage: node playground/test-e2e.mjs
 // Requires a built page (playground-runtime + playground-build), the baked
-// landing page (blog-build), and a Chromium/Chrome 137+ (CHROME_PATH overrides
-// autodetection).
+// landing page and posts (blog-build), and a Chromium/Chrome 137+ (CHROME_PATH
+// overrides autodetection).
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -53,14 +53,16 @@ const MIME = {
   ".ttf": "font/ttf",
 };
 
-// The site root is the landing page as Sheaf baked it, as the deploy lifts it.
-const LANDING = join("_site", "landing", "index.html");
+// The site root is the landing page as Sheaf baked it, and `/blog/` the rest of
+// what it wrote, as the deploy lays them out.
+const servedFrom = (path) =>
+  path === "/index.html" ? join("_site", "landing", path) : path.replace(/^\/blog\//, "/_site/");
 
 const server = createServer(async (req, res) => {
   try {
     let path = decodeURIComponent(new URL(req.url, "http://x").pathname);
     if (path.endsWith("/")) path += "index.html";
-    const body = await readFile(join(ROOT, path === "/index.html" ? LANDING : path));
+    const body = await readFile(join(ROOT, servedFrom(path)));
     res.writeHead(200, { "content-type": MIME[extname(path)] ?? "application/octet-stream" });
     res.end(body);
   } catch {
@@ -217,6 +219,7 @@ try {
         const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) {
           const parent = walker.currentNode.parentElement;
+          if (!parent.checkVisibility()) continue; // outside the program's window
           const s = getComputedStyle(parent);
           const hint = parent.closest(".lsp-inlay, [class*=dyn-rule]") ? " hint" : "";
           const face = `${s.fontSize} ${s.color}${Number(s.fontWeight) >= 600 ? " bold" : ""}${s.fontStyle === "italic" ? " italic" : ""}${hint}`;
@@ -400,6 +403,17 @@ try {
       }),
     Object.entries(PRINTS).filter(([id]) => id !== "landing-contract"),
   );
+  const wraps = await narrow.evaluate(() =>
+    [...document.querySelectorAll(".lsp-snippet")]
+      .filter((snippet) => {
+        const status = snippet.querySelector(".lsp-status");
+        const whole = status.getBoundingClientRect().height;
+        status.textContent = "x";
+        return status.getBoundingClientRect().height !== whole;
+      })
+      .map((snippet) => snippet.id),
+  );
+  check("every landing status fits one line on the narrowest phone", wraps.length === 0, JSON.stringify(wraps));
   await narrow.close();
   check("every landing output fits its pane on the narrowest phone", grown.length === 0, JSON.stringify(grown));
 
@@ -439,6 +453,32 @@ try {
       `${wasDrawn.length} vs ${drawn.length} characters; first difference: ${wasDrawn[off]} → ${drawn[off]}`,
     );
   }
+  // A post's program is the same snippet, among the blog's own styles.
+  const post = await browser.newPage();
+  const postFetched = [];
+  post.on("request", (r) => postFetched.push(r.url()));
+  await post.goto(`http://127.0.0.1:${port}/blog/hello.html`, { waitUntil: "load" });
+  const toolchain = postFetched.filter((u) => /\/playground\//.test(u));
+  check("a post loads no toolchain before Run", toolchain.length === 0, JSON.stringify(toolchain));
+  const PROGRAM = "#post-hello-1";
+  const [postAt, postDrawn] = [await layout(post, PROGRAM), await looks(post, PROGRAM)];
+  await post.click(`${PROGRAM} .run-btn`);
+  const postLive = await reached(post, () => {
+    const status = document.querySelector("#post-hello-1 .lsp-status").textContent;
+    return !document.querySelector("#post-hello-1 .lsp-code") && status.startsWith("done in");
+  });
+  const postPrinted = await post.evaluate((box) => document.querySelector(`${box} .lsp-output`).textContent, PROGRAM);
+  check("a post's program runs", postLive && postPrinted === "Hello, world!\n", JSON.stringify(postPrinted));
+  const [postLiveAt, postLiveDrawn] = [await layout(post, PROGRAM), await looks(post, PROGRAM)];
+  await post.close();
+  check("a post's program moves nothing", postLiveAt === postAt, `baked=${postAt} live=${postLiveAt}`);
+  const postOff = postLiveDrawn.findIndex((d, i) => d !== postDrawn[i]);
+  check(
+    "a post's program is drawn live as it was baked",
+    postLiveDrawn.length === postDrawn.length && postOff < 0,
+    `${postDrawn.length} vs ${postLiveDrawn.length} characters; first difference: ${postDrawn[postOff]} → ${postLiveDrawn[postOff]}`,
+  );
+
   // With every snippet live, the shortcut runs the one it is pressed in.
   await landing.evaluate(() => {
     globalThis.__started = new Set();
@@ -458,6 +498,73 @@ try {
   await landing
     .waitForFunction(() => document.querySelector("#landing-match .stop-btn").disabled, null, { timeout: 60000 })
     .catch(() => {});
+
+  // A program's window: the button switches between it and the whole program,
+  // baked and live alike, and an error or the cursor outside it brings the whole
+  // program out.
+  const WINDOWED = "#landing-template";
+  // Monaco draws what changed on its next frame.
+  const shownCode = async (page) => {
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    return (await looks(page, WINDOWED)).map((d) => d[0]).join("");
+  };
+  const switchWindow = async (page) => {
+    await page.click(`${WINDOWED} .all-btn`);
+    return shownCode(page);
+  };
+  const cameOut = () => reached(landing, () => document.querySelector("#landing-template").classList.contains("whole"));
+  const reader = await browser.newPage();
+  await reader.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
+  const bakedWindow = await shownCode(reader);
+  const bakedAll = await switchWindow(reader);
+  const bakedLess = await switchWindow(reader);
+  await reader.close();
+  const liveAt = await layout(landing, WINDOWED);
+  const liveAll = await switchWindow(landing);
+  const liveLess = await switchWindow(landing);
+  check(
+    "a windowed snippet shows its window, and all of it when asked",
+    bakedWindow.startsWith("fnsql") && bakedAll.startsWith("use{println") && bakedAll.includes(bakedWindow) && bakedLess === bakedWindow,
+    `window=${bakedWindow.length} all=${bakedAll.length} less=${bakedLess.length} characters`,
+  );
+  check(
+    "a live windowed snippet does as the baked one",
+    liveAll === bakedAll && liveLess === bakedWindow && (await layout(landing, WINDOWED)) === liveAt,
+    `all=${liveAll.length} less=${liveLess.length} characters`,
+  );
+  // Backspace joins the window's first line to the hidden one above it.
+  await landing.locator(`${WINDOWED} .view-line`, { hasText: "fn sql" }).click();
+  await landing.keyboard.press("Home");
+  await landing.keyboard.press("Backspace");
+  const joined = await shownCode(landing);
+  await landing.keyboard.press("Control+z");
+  const undone = await shownCode(landing);
+  check(
+    "an edit at the window's edge hides none of its lines",
+    joined === bakedWindow && undone === bakedWindow,
+    `joined=${joined.slice(0, 20)} undone=${undone.slice(0, 20)}`,
+  );
+  // `Sql` is declared above the window. "Show less" then hides the line the
+  // cursor is on, and stays so.
+  await landing.locator(`${WINDOWED} .view-line`, { hasText: "return" }).click();
+  await landing.keyboard.press("Home");
+  for (const _ of "return S") await landing.keyboard.press("ArrowRight");
+  await landing.keyboard.press("F12");
+  const jumped = await cameOut();
+  const shrunk = await switchWindow(landing);
+  check(
+    "a jump out of the window brings the whole program out",
+    jumped && shrunk === bakedWindow,
+    `jumped=${jumped} then ${shrunk.slice(0, 20)}`,
+  );
+  // The window ends with `let query = …`, which the hidden rest reads.
+  await landing.locator(`${WINDOWED} .view-line`, { hasText: "query" }).click();
+  await landing.keyboard.press("End");
+  await landing.keyboard.press("Shift+Home");
+  await landing.keyboard.type("let other = 1;");
+  const opened = await cameOut();
+  const button = await landing.evaluate((box) => document.querySelector(`${box} .all-btn`).textContent, WINDOWED);
+  check("an error outside the window brings the whole program out", opened && button === "Show less", button);
 
   const eventsOf = (page) =>
     page.evaluate(() => (window.dataLayer ?? []).filter((e) => e[0] === "event").map((e) => [e[1], e[2]]));

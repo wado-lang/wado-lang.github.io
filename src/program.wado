@@ -1,0 +1,166 @@
+//! The programs a page runs (pure; no I/O): where a post holds one, and which of
+//! its lines the page shows at first.
+
+/// Before a fenced `wado` block of a post: the reader can run and edit it.
+global PLAYGROUND_MARK: String = "<!-- playground -->";
+/// What a baked snippet replaces: this comment, saying which snippet it is.
+global SNIPPET_MARK: String = "<!-- lsp-snippet: ";
+global MARK_END: String = " -->";
+/// The lines around a program's window. They are no part of the program.
+global WINDOW_START: String = "// #region";
+global WINDOW_END: String = "// #endregion";
+
+/// A complete program, and the window of it a page shows at first: all of it
+/// where there is none.
+pub struct Program {
+    pub source: String,
+    pub window: Option<Window>,
+}
+
+/// The first and the last line shown, counted from 0.
+pub struct Window {
+    pub first: i32,
+    pub last: i32,
+}
+
+impl Program {
+    pub fn parse(text: &String) -> Result<Program, String> {
+        let mut lines: List<String> = [];
+        let mut start: Option<i32> = null;
+        let mut end: Option<i32> = null;
+        for let line of text.split("\n") {
+            let mark = line.trim().to_string();
+            if mark == WINDOW_START {
+                if start matches { Some(_) } {
+                    return Result::Err(`more than one ${WINDOW_START}`);
+                }
+                start = Some(lines.len());
+            } else if mark == WINDOW_END {
+                if start matches { null } || end matches { Some(_) } {
+                    return Result::Err(`a ${WINDOW_END} that closes nothing`);
+                }
+                end = Some(lines.len());
+            } else {
+                lines.push(line);
+            }
+        }
+        let source = lines.join("\n");
+        let Some(first) = start else {
+            return Result::Ok(Program { source, window: null });
+        };
+        let Some(after) = end else {
+            return Result::Err(`a ${WINDOW_START} that is not closed`);
+        };
+        if first == after {
+            return Result::Err(`nothing between ${WINDOW_START} and ${WINDOW_END}`);
+        }
+        return Result::Ok(Program { source, window: Some(Window { first, last: after - 1 }) });
+    }
+
+    /// Where the author wrote line `n` of the source, both counted from 0: the
+    /// window's marks are lines there.
+    pub fn written_line(&self, n: i32) -> i32 {
+        let Some(window) = self.window else {
+            return n;
+        };
+        if n > window.last {
+            return n + 2;
+        }
+        return if n >= window.first { n + 1 } else { n };
+    }
+}
+
+/// A post's Markdown, told apart from the programs in it.
+pub struct Extracted {
+    /// With a snippet mark in the place of each program, naming it by its index
+    /// in `programs`.
+    pub page: String,
+    /// With each program a plain block, for a reader of the Markdown.
+    pub copy: String,
+    pub programs: List<Program>,
+}
+
+pub fn extract_programs(markdown: &String) -> Result<Extracted, String> {
+    let mut page: List<String> = [];
+    let mut copy: List<String> = [];
+    let mut programs: List<Program> = [];
+    let mut lines = markdown.split("\n");
+    while let Some(line) = lines.next() {
+        if line == PLAYGROUND_MARK {
+            let program = Program::parse(&read_block(&mut lines)?)?;
+            page.push(`${SNIPPET_MARK}${programs.len()}${MARK_END}`);
+            copy.push(`\`\`\`wado\n${program.source}\`\`\``);
+            programs.push(program);
+            continue;
+        }
+        page.push(line);
+        copy.push(line);
+        // A mark inside a fenced block is code, so the block is copied whole.
+        let Some(fence) = fence_of(&line) else {
+            continue;
+        };
+        while let Some(code) = lines.next() {
+            page.push(code);
+            copy.push(code);
+            if code == fence {
+                break;
+            }
+        }
+    }
+    return Result::Ok(Extracted {
+        page: page.join("\n"),
+        copy: copy.join("\n"),
+        programs,
+    });
+}
+
+/// The `wado` block that must come next, and its end.
+fn read_block<I: Iterator<Item = String>>(lines: &mut I) -> Result<String, String> with _ {
+    let mut opening = lines.next();
+    while opening matches { Some(line) && line.is_empty() } {
+        opening = lines.next();
+    }
+    if !opening matches { Some("```wado") } {
+        return Result::Err(`${PLAYGROUND_MARK} goes before a \`\`\`wado block`);
+    }
+    let mut source = "";
+    while let Some(line) = lines.next() {
+        if line == "```" {
+            return Result::Ok(source);
+        }
+        source.push_str(line);
+        source.push_str("\n");
+    }
+    return Result::Err(`the block after ${PLAYGROUND_MARK} is not closed`);
+}
+
+/// The line that closes the block `line` opens: its run of backticks.
+fn fence_of(line: &String) -> Option<String> {
+    let mut fence = "";
+    for let c of line.chars() {
+        if c != '`' {
+            break;
+        }
+        fence.push(c);
+    }
+    return if fence.len() >= 3 { Some(fence) } else { null };
+}
+
+/// `text` with each snippet mark replaced by what `fill` makes of its name.
+pub fn fill_marks<effect E>(
+    text: String,
+    fill: fn(String) -> Result<String, String> with E,
+) -> Result<String, String> with E {
+    let mut out = "";
+    let mut rest = text;
+    while let Some([before, after]) = rest.split_once(&SNIPPET_MARK) {
+        let Some([name, tail]) = after.split_once(&MARK_END) else {
+            return Result::Err("an unclosed snippet mark");
+        };
+        out.push_str(before);
+        out.push_str(fill(name.to_string())?);
+        rest = tail.to_string();
+    }
+    out.push_str(rest);
+    return Result::Ok(out);
+}

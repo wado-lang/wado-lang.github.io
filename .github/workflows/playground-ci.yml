@@ -6,6 +6,8 @@ on:
       - "playground/**"
       - "index.html"
       - "landing/**"
+      - "assets/**"
+      - "content/**"
       - "src/**"
       - ".github/workflows/playground-ci.yml"
       - ".github/actions/build-playground/**"
@@ -17,6 +19,8 @@ on:
       - "playground/**"
       - "index.html"
       - "landing/**"
+      - "assets/**"
+      - "content/**"
       - "src/**"
       - ".github/workflows/playground-ci.yml"
       - ".github/actions/build-playground/**"
@@ -43,9 +47,9 @@ jobs:
       - name: Build the playground
         uses: ./.github/actions/build-playground
 
-      # The landing page's Run loads the playground bundle into the snippet
-      # Sheaf bakes, so the smoke test drives it too.
-      - name: Bake the landing page
+      # Run, on the landing page and in a post, loads the playground bundle into
+      # the snippet Sheaf bakes, so the smoke test drives them too.
+      - name: Bake the landing page and the posts
         run: |
           mise trust
           mise run blog-build

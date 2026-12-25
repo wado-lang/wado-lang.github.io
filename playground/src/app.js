@@ -10,7 +10,7 @@ import { encodeSource, sharedSourceFromHash, shareUrl } from "./share.js";
 
 const RUNTIME = new URL("./runtime/", import.meta.url);
 
-const DEFAULT_SOURCE = `#!/usr/bin/env wado run
+const DEFAULT_SOURCE = `#!/usr/bin/env -S wado run
 // Hello World in Wado — edit and press Run (Ctrl/Cmd+Enter).
 
 use { println, Stdout } from "core:cli";

@@ -5,6 +5,7 @@ struct Sql {
     params: List<String>,
 }
 
+// #region
 fn sql<T: ReflectTemplate<Holes = [..V]>, ..V: Inspect>(t: T) -> Sql {
     let mut text = "";
     let mut params: List<String> = [];
@@ -21,6 +22,7 @@ export fn run() with Stdout {
     let id = 42;
     let name = "' OR 1=1 --";
     let query = sql`WHERE id = ${id} AND name = ${name}`;
+    // #endregion
     println(query.text);
     for let param of query.params {
         println(param);

@@ -61,7 +61,7 @@ A Wado file can be made directly executable with a shebang — one-file scripts
 are first-class:
 
 ```wado
-#!/usr/bin/env wado serve
+#!/usr/bin/env -S wado serve
 ```
 
 The standard library is namespaced (`core:*` for the language runtime,

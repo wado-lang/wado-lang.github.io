@@ -22,6 +22,14 @@ A *para*.";
     }
 }
 
+test "build marks a program's place in the HTML and leaves a plain block in the Markdown" {
+    let block = "```wado\nexport fn run() {\n}\n```";
+    let post = build("p", &`---json\n{ "title": "P", "date": "d" }\n---\n<!-- playground -->\n${block}`).unwrap();
+    assert post.programs[0].source == "export fn run() {\n}\n";
+    assert post.body_html == "<!-- lsp-snippet: 0 -->";
+    assert post.body_md == block;
+}
+
 test "build honors index false" {
     let src = "---json
 { \"title\": \"Draft\", \"date\": \"d\", \"index\": false }
