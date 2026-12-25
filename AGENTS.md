@@ -107,10 +107,11 @@ export fn run() with Stdout {
 }
 ```
 
-The page shows that window, and a "Show all" button brings the rest out. An
-edit that breaks a line outside the window does too. Run always runs the whole
-program. A program has one region at most, and its two lines are no part of the
-program. The post's Markdown copy holds the whole program as a plain block.
+The page shows that window, and a "Show all" button brings the rest out. In the
+editor, so does an error or the cursor outside the window. Run always runs the
+whole program. A program has one region at most, and its two lines are no part
+of the program. The post's Markdown copy holds the whole program as a plain
+block.
 
 ### Docs
 

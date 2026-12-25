@@ -1,8 +1,8 @@
-// The landing page's live snippet. The page shows each snippet as Sheaf baked
-// it, and loads this bundle only when a reader presses Run: the program runs in
-// the browser, as on the playground page, and the baked code becomes an editor
-// backed by the real wado-lsp. The editor takes its look from the baked code,
-// so the swap changes nothing a reader sees.
+// The live snippet of the landing page and the posts. The page shows each snippet
+// as Sheaf baked it, and loads this bundle only when a reader presses Run: the
+// program runs in the browser, as on the playground page, and the baked code
+// becomes an editor backed by the real wado-lsp. The editor takes its look from
+// the baked code, so the swap changes nothing a reader sees.
 
 import { createWadoEditor, monaco } from "./wado-monaco.js";
 import { wadoLanguageConfiguration, wadoPaperTheme } from "./wado-monarch.js";
@@ -126,7 +126,8 @@ function geometryFromPage(pre, code) {
 /**
  * Hide the lines of `editor` outside `snippet`'s window whenever the page does:
  * unless the snippet is `whole`, which its button switches. The window follows
- * the reader's edits, and an error outside it brings the whole program out.
+ * the reader's edits, and an error or the cursor outside it brings the whole
+ * program out.
  */
 function keepWindow(editor, snippet) {
   if (!snippet.dataset.window) return;
@@ -137,26 +138,35 @@ function keepWindow(editor, snippet) {
     { range: new monaco.Range(first, 1, last, model.getLineMaxColumn(last)), options: { description: "window" } },
   ]);
   const isWhole = () => snippet.classList.contains("whole");
-  const apply = () => {
+  const isOutside = (line) => {
     const shown = tracked.getRange(0);
+    return line < shown.startLineNumber || line > shown.endLineNumber;
+  };
+  const apply = () => {
     const outside = [];
-    if (shown.startLineNumber > 1) outside.push(new monaco.Range(1, 1, shown.startLineNumber - 1, 1));
-    if (shown.endLineNumber < model.getLineCount()) {
-      outside.push(new monaco.Range(shown.endLineNumber + 1, 1, model.getLineCount(), 1));
+    if (!isWhole()) {
+      for (let line = 1; line <= model.getLineCount(); line++) {
+        if (isOutside(line)) outside.push(new monaco.Range(line, 1, line, 1));
+      }
+      // Before its line is hidden, or the cursor would bring it out again.
+      if (isOutside(editor.getPosition().lineNumber)) editor.setPosition(tracked.getRange(0).getStartPosition());
     }
     // Not in Monaco's published types: it is what folding hides lines with.
-    editor.setHiddenAreas(isWhole() ? [] : outside);
+    editor.setHiddenAreas(outside);
+  };
+  const reach = (lines) => {
+    if (!isWhole() && lines.some(isOutside)) button.click();
   };
   apply();
   button.addEventListener("click", apply);
+  editor.onDidChangeModelContent(apply);
+  editor.onDidChangeCursorPosition(({ position }) => reach([position.lineNumber]));
   monaco.editor.onDidChangeMarkers((uris) => {
-    if (isWhole() || !uris.some((uri) => uri.toString() === model.uri.toString())) return;
-    const shown = tracked.getRange(0);
-    const outside = (m) => m.startLineNumber < shown.startLineNumber || m.startLineNumber > shown.endLineNumber;
+    if (!uris.some((uri) => uri.toString() === model.uri.toString())) return;
     const errors = monaco.editor
       .getModelMarkers({ resource: model.uri })
       .filter((m) => m.severity === monaco.MarkerSeverity.Error);
-    if (errors.some(outside)) button.click();
+    reach(errors.map((m) => m.startLineNumber));
   });
 }
 

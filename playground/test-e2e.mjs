@@ -500,18 +500,22 @@ try {
     .catch(() => {});
 
   // A program's window: the button switches between it and the whole program,
-  // baked and live alike, and an error outside it brings the whole program out.
+  // baked and live alike, and an error or the cursor outside it brings the whole
+  // program out.
   const WINDOWED = "#landing-template";
-  const textOf = (drawn) => drawn.map((d) => d[0]).join("");
   // Monaco draws what changed on its next frame.
+  const shownCode = async (page) => {
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    return (await looks(page, WINDOWED)).map((d) => d[0]).join("");
+  };
   const switchWindow = async (page) => {
     await page.click(`${WINDOWED} .all-btn`);
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    return textOf(await looks(page, WINDOWED));
+    return shownCode(page);
   };
+  const cameOut = () => reached(landing, () => document.querySelector("#landing-template").classList.contains("whole"));
   const reader = await browser.newPage();
   await reader.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
-  const bakedWindow = textOf(await looks(reader, WINDOWED));
+  const bakedWindow = await shownCode(reader);
   const bakedAll = await switchWindow(reader);
   const bakedLess = await switchWindow(reader);
   await reader.close();
@@ -528,17 +532,37 @@ try {
     liveAll === bakedAll && liveLess === bakedWindow && (await layout(landing, WINDOWED)) === liveAt,
     `all=${liveAll.length} less=${liveLess.length} characters`,
   );
+  // Backspace joins the window's first line to the hidden one above it.
+  await landing.locator(`${WINDOWED} .view-line`, { hasText: "fn sql" }).click();
+  await landing.keyboard.press("Home");
+  await landing.keyboard.press("Backspace");
+  const joined = await shownCode(landing);
+  await landing.keyboard.press("Control+z");
+  const undone = await shownCode(landing);
+  check(
+    "an edit at the window's edge hides none of its lines",
+    joined === bakedWindow && undone === bakedWindow,
+    `joined=${joined.slice(0, 20)} undone=${undone.slice(0, 20)}`,
+  );
+  // `Sql` is declared above the window. "Show less" then hides the line the
+  // cursor is on, and stays so.
+  await landing.locator(`${WINDOWED} .view-line`, { hasText: "return" }).click();
+  await landing.keyboard.press("Home");
+  for (const _ of "return S") await landing.keyboard.press("ArrowRight");
+  await landing.keyboard.press("F12");
+  const jumped = await cameOut();
+  const shrunk = await switchWindow(landing);
+  check(
+    "a jump out of the window brings the whole program out",
+    jumped && shrunk === bakedWindow,
+    `jumped=${jumped} then ${shrunk.slice(0, 20)}`,
+  );
   // The window ends with `let query = …`, which the hidden rest reads.
   await landing.locator(`${WINDOWED} .view-line`, { hasText: "query" }).click();
   await landing.keyboard.press("End");
   await landing.keyboard.press("Shift+Home");
   await landing.keyboard.type("let other = 1;");
-  const opened = await landing
-    .waitForFunction((box) => document.querySelector(box).classList.contains("whole"), WINDOWED, { timeout: 20000 })
-    .then(
-      () => true,
-      () => false,
-    );
+  const opened = await cameOut();
   const button = await landing.evaluate((box) => document.querySelector(`${box} .all-btn`).textContent, WINDOWED);
   check("an error outside the window brings the whole program out", opened && button === "Show less", button);
 
