@@ -143,7 +143,7 @@ try {
   await reads("a first visit offers the download with its size", page, "load", /^Download the model \(4 MB\)$/);
   await offers("only the download can be pressed", page, "load");
   await page.click("#load");
-  await reads("a drop is said, with the next attempt", page, "load-status", /connection lost, trying again in \d+ s/);
+  await reads("a drop is said, with the next attempt", page, "load-status", /reconnecting in \d+ s/);
   await offers("a download can be paused", page, "load");
   weights = { send: Infinity, then: "end" };
   await reads("it goes on by itself, and loads", page, "load-status", /^Ready in \d+ s\. The model reads up to 64 tokens\.$/);
@@ -184,7 +184,7 @@ try {
   await page.reload();
   await reads("a reload offers it too", page, "load", /^Resume the download \([23] MB left\)$/);
   await page.click("#load");
-  await reads("a silent connection is given up", page, "load-status", /connection lost/, 25_000);
+  await reads("a silent connection is given up", page, "load-status", /reconnecting/, 25_000);
   const second = await open(context);
   await reads("a second tab sees what is saved", second, "load", /^Resume/);
   await second.click("#load");
@@ -200,19 +200,19 @@ try {
   weights = { send: 1_000_000, then: "drop" };
   page = await open();
   await page.click("#load:enabled");
-  await reads("a drop, before going offline", page, "load-status", /connection lost/);
+  await reads("a drop, before going offline", page, "load-status", /reconnecting/);
   await page.context().setOffline(true);
-  await reads("being offline is said", page, "load-status", /you are offline/, 20_000);
+  await reads("being offline is said", page, "load-status", /offline, retry in \d+ s/, 20_000);
   weights = { send: Infinity, then: "end" };
   await page.context().setOffline(false);
   await reads("it goes on once back online", page, "load-status", /^Ready/, 40_000);
 
   // The component is part of the download, and its failures are not final.
   for (const [path, fault, said] of [
-    ["/gpt2/gpt2web.wasm", "drop", /^Downloading the program .* connection lost/],
-    ["/playground/runtime/playground.js", "drop", /^Downloading the program .* connection lost/],
-    ["/playground/runtime/helper.js", "hang", /^Downloading the program .* no data/],
-    ["/playground/runtime/tool.wasm", "drop", /^Downloading the program .* connection lost/],
+    ["/gpt2/gpt2web.wasm", "drop", /^Fetching the program .* reconnecting/],
+    ["/playground/runtime/playground.js", "drop", /^Fetching the program .* reconnecting/],
+    ["/playground/runtime/helper.js", "hang", /^Fetching the program .* no data/],
+    ["/playground/runtime/tool.wasm", "drop", /^Fetching the program .* reconnecting/],
   ]) {
     faults = { [path]: fault };
     page = await open();
@@ -238,7 +238,7 @@ try {
   await reads("they are paused", page, "load", /^Resume/);
   weights = { send: Infinity, then: "end" };
   await page.click("#load");
-  await reads("and resumed, with the program still to come", page, "load-status", /^Downloading the program/);
+  await reads("and resumed, with the program still to come", page, "load-status", /^Fetching the program/);
   faults = {};
   await reads("which comes too", page, "load-status", /^Ready/, 20_000);
 
@@ -271,6 +271,44 @@ try {
   await page.click("#load:enabled");
   await reads("a model that cannot be saved still loads, and says so", page, "load-status", /^Ready.*did not save it/);
   await offers("and offers no copy to delete", page, "generate");
+
+  // Progress stays on one line however wide the font, so nothing below it moves.
+  // What is to be read wraps.
+  page = await (await browser.newContext({ viewport: { width: 200, height: 800 } })).newPage();
+  await page.goto(url);
+  await page.waitForSelector("#load:enabled");
+  const lines = await page.evaluate(async () => {
+    const { modelPage } = await import("/assets/model-page.js");
+    const worker = { postMessage() {} };
+    const text = "a status far wider than the narrow page it is shown on";
+    modelPage({
+      worker,
+      loading: text,
+      ready: () => text,
+      valid: () => true,
+      request() {},
+      show: () => text,
+      missing: new Promise(() => {}),
+    });
+    const after = (id, data) => {
+      worker.onmessage({ data });
+      const range = document.createRange();
+      range.selectNodeContents(document.getElementById(id));
+      return new Set([...range.getClientRects()].map((r) => r.top)).size;
+    };
+    return {
+      loading: after("load-status", { type: "progress", stage: "load" }),
+      ready: after("load-status", { type: "ready", stored: 1 }),
+      generating: after("gen-status", { type: "text" }),
+      done: after("gen-status", { type: "done" }),
+      error: after("load-status", { type: "failed", error: text }),
+    };
+  });
+  check(
+    "progress is one line, and the rest is shown whole",
+    lines.loading === 1 && lines.generating === 1 && lines.ready > 1 && lines.done > 1 && lines.error > 1,
+    JSON.stringify(lines),
+  );
 
   // A worker that did not arrive.
   page = await (await browser.newContext()).newPage();
