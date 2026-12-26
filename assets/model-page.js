@@ -57,6 +57,7 @@ export function modelPage({ worker, loading, ready, valid, request, show, missin
   let phase = "off";
   let busy = false;
   let stopping = false;
+  let deleting = false;
   let done = 0;
   let total = 0;
   let stored = 0;
@@ -71,10 +72,10 @@ export function modelPage({ worker, loading, ready, valid, request, show, missin
     ],
     verify: ["loading", () => "Checking the download's SHA-256"],
     program: [
-      "downloading",
+      "loading",
       (msg) => withTrouble(`Downloading the program · ${(msg.received / 1e6).toFixed(1)} MB`, msg),
     ],
-    transpile: ["loading", (msg) => (msg.retry ? withTrouble("Preparing the program", msg) : "Preparing the program")],
+    transpile: ["loading", () => "Preparing the program"],
     load: ["loading", () => loading],
   };
 
@@ -89,11 +90,11 @@ export function modelPage({ worker, loading, ready, valid, request, show, missin
 
   const render = () => {
     loadButton.textContent = loadLabel();
-    loadButton.disabled = !["idle", "downloading"].includes(phase);
+    loadButton.disabled = deleting || !["idle", "downloading"].includes(phase);
     loadButton.hidden = phase === "ready";
     deleteButton.textContent = `Delete the saved copy (${mb(stored)} MB)`;
     deleteButton.hidden = !stored || !["idle", "ready"].includes(phase);
-    deleteButton.disabled = busy;
+    deleteButton.disabled = busy || deleting;
     progress.hidden = !["downloading", "pausing", "loading"].includes(phase);
     generateButton.disabled = phase !== "ready" || busy || !valid();
     stopButton.disabled = !busy || stopping;
@@ -101,8 +102,8 @@ export function modelPage({ worker, loading, ready, valid, request, show, missin
 
   const idleStatus = () => {
     if (!done) return "";
-    if (done === total) return "The model is saved in your browser.";
     const where = stored ? "saved in your browser" : "kept until you leave the page";
+    if (done === total) return `The model is ${where}.`;
     return `${mb(done)} of ${mb(total)} MB have arrived, and are ${where}.`;
   };
 
@@ -110,11 +111,13 @@ export function modelPage({ worker, loading, ready, valid, request, show, missin
     idle(msg) {
       ({ done, total, stored } = msg);
       phase = "idle";
+      deleting = false;
       setStatus(loadStatus, msg.error ?? idleStatus(), Boolean(msg.error));
     },
     progress(msg) {
       const [stagePhase, status] = stages[msg.stage];
-      if (phase !== "pausing") phase = stagePhase;
+      // A pause that came too late stops nothing.
+      if (phase !== "pausing" || stagePhase === "loading") phase = stagePhase;
       if (msg.stage === "download") progress.value = msg.done / msg.total;
       else progress.removeAttribute("value");
       setStatus(loadStatus, status(msg));
@@ -128,6 +131,7 @@ export function modelPage({ worker, loading, ready, valid, request, show, missin
     },
     stored(msg) {
       stored = msg.stored;
+      deleting = false;
       setStatus(loadStatus, msg.error ?? "Deleted. The model works until you leave the page.", Boolean(msg.error));
     },
     text(msg) {
@@ -164,7 +168,11 @@ export function modelPage({ worker, loading, ready, valid, request, show, missin
     render();
   });
 
-  deleteButton.addEventListener("click", () => worker.postMessage({ type: "delete" }));
+  deleteButton.addEventListener("click", () => {
+    deleting = true;
+    worker.postMessage({ type: "delete" });
+    render();
+  });
 
   generateButton.addEventListener("click", () => {
     busy = true;

@@ -9,6 +9,9 @@ const LONGEST_WAIT = 30 * SECOND;
 /** The span the shown speed is measured over. */
 const RATE_SPAN = 5 * SECOND;
 
+/** The browser's own, whatever the worker puts in its place. */
+const connect = self.fetch.bind(self);
+
 /** A connection that failed in a way another attempt may not. */
 export class Dropped extends Error {}
 
@@ -77,7 +80,7 @@ async function* chunks(url, from, signal) {
   };
   try {
     arm();
-    const res = await fetch(url, {
+    const res = await connect(url, {
       headers: from > 0 ? { Range: `bytes=${from}-` } : {},
       signal: AbortSignal.any([signal, stall.signal]),
     });
@@ -185,9 +188,10 @@ export class Weights {
     return this.#model.bytes;
   }
 
-  /** How many bytes need no download. */
+  /** How many bytes need no download. Another tab may have saved more than this
+   * one holds. */
   async arrived() {
-    return this.#held?.done ?? (await this.stored());
+    return Math.max(this.#held?.done ?? 0, await this.stored());
   }
 
   /** How many bytes are saved. */
@@ -218,7 +222,7 @@ export class Weights {
    * `checking()` when only the SHA-256 is left. */
   async read({ arriving, checking }, meter, signal) {
     const { url, sha256, bytes } = this.#model;
-    this.#held ??= await this.#restored();
+    if (!this.#held || this.#held.done < (await this.arrived())) this.#held = await this.#restored();
     const held = this.#held;
     arriving(held.done);
     if (held.done < bytes) {

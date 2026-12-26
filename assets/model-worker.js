@@ -8,7 +8,8 @@
 //   `total` bytes, `done` need no download and `stored` are saved.
 // - `{type:"progress", stage, ...}`, where `stage` is `inspect`, `download`,
 //   `verify`, `program`, `transpile` or `load`. The ones that wait for the network
-//   carry a `Meter`'s state, and `download` also `done` and `total`.
+//   carry a `Meter`'s state, `download` also `done` and `total`, and `program`
+//   also `received`.
 // - `{type:"ready", stored, ...}` with what the page's `load` returns.
 // - `{type:"stored", stored, error?}`: `delete` was asked for a loaded model.
 // - `{type:"text", ...}` and `{type:"done", error?}` from `generate`.
@@ -18,6 +19,9 @@ import { Dropped, fetchWhole, keepTrying, Meter, Weights } from "./model-downloa
 
 /** Why a load stopped when the reader asked it to. */
 const PAUSED = new Error("paused");
+
+/** The signal of what nothing stops. */
+const UNSTOPPED = new AbortController().signal;
 
 const REPORT_EVERY = 250;
 const beside = (file) => new URL(`./${file}`, self.location);
@@ -46,7 +50,7 @@ async function inspect(name) {
   await reporting(
     () => ({ stage: "inspect", ...meter.state() }),
     async () => {
-      const json = await fetchWhole(beside("model.json"), meter, new AbortController().signal);
+      const json = await fetchWhole(beside("model.json"), meter, UNSTOPPED);
       weights = await Weights.open(name, JSON.parse(new TextDecoder().decode(json)));
     },
   );
@@ -57,49 +61,85 @@ async function postIdle(fields = {}) {
   postMessage({ type: "idle", done, total: weights.total, stored, ...fields });
 }
 
+/** The download of the component and of the runtime that transpiles it. A pause
+ * leaves it running: it is small, and the runtime keeps a failed part of itself
+ * for good. */
+const programMeter = new Meter();
+let programDownloads = 0;
+
+async function downloading(work) {
+  programDownloads++;
+  try {
+    return await work;
+  } finally {
+    programDownloads--;
+  }
+}
+
+const fetchProgramFile = (url) => downloading(fetchWhole(url, programMeter, UNSTOPPED));
+
+// The runtime fetches its own Wasm, once, and neither notices a silent
+// connection nor tries again.
+self.fetch = async (url) =>
+  new Response(await fetchProgramFile(url), { headers: { "content-type": "application/wasm" } });
+
+/** Imports `url` once it and what it imports are in the browser's cache, since
+ * `import()` waits for a silent connection without end. */
+async function importModule(url) {
+  const seen = new Set();
+  const warm = async (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const source = new TextDecoder().decode(await fetchProgramFile(file));
+    const imported = source.matchAll(/^(?:import\b.*|\}) from ["']([^"']+)["']/gm);
+    await Promise.all(Array.from(imported, ([, path]) => warm(new URL(path, file).href)));
+  };
+  return downloading(
+    keepTrying(
+      async () => {
+        seen.clear();
+        await warm(url);
+        try {
+          return await import(url);
+        } catch (err) {
+          if (err instanceof TypeError && /fetch|network/i.test(err.message)) throw new Dropped(err.message);
+          throw err;
+        }
+      },
+      programMeter,
+      UNSTOPPED,
+    ),
+  );
+}
+
 /** The interface of the library `<name>.wasm`, beside the worker. A library
  * exports one, named after its package. */
-async function instantiate(name, enter, meter, signal) {
-  enter("program");
-  const wasm = await fetchWhole(beside(`${name}.wasm`), meter, signal);
-  enter("transpile");
-  return keepTrying(
-    async () => {
-      let moduleUrl;
-      try {
-        const { transpileToModule } = await import("/playground/runtime/playground.js");
-        moduleUrl = await transpileToModule(wasm, name);
-        return (await import(moduleUrl))[name];
-      } catch (err) {
-        // The runtime downloads the rest of itself, and says only this of it.
-        if (err instanceof TypeError && /fetch|network/i.test(err.message)) throw new Dropped(err.message);
-        throw err;
-      } finally {
-        if (moduleUrl) URL.revokeObjectURL(moduleUrl);
-      }
-    },
-    meter,
-    signal,
-  );
+async function instantiate(name) {
+  const [wasm, { transpileToModule }] = await Promise.all([
+    fetchProgramFile(beside(`${name}.wasm`)),
+    importModule(new URL("/playground/runtime/playground.js", self.location).href),
+  ]);
+  const moduleUrl = await transpileToModule(wasm, name);
+  try {
+    return (await importModule(moduleUrl))[name];
+  } finally {
+    URL.revokeObjectURL(moduleUrl);
+  }
 }
 
 /** The component and its weights, downloaded side by side. */
 async function fetchModel(name, abort) {
-  const meters = { weights: new Meter(), program: new Meter() };
+  const meter = new Meter();
   let weightsStage = "download";
-  let programStage = "transpile";
   let done = await weights.arrived();
   const state = () => {
-    if (weightsStage === "download") return { stage: "download", done, total: weights.total, ...meters.weights.state() };
+    if (weightsStage === "download") return { stage: "download", done, total: weights.total, ...meter.state() };
     if (weightsStage) return { stage: weightsStage };
-    return { stage: programStage, received: meters.program.received, ...meters.program.state() };
+    if (!programDownloads) return { stage: "transpile" };
+    return { stage: "program", received: programMeter.received, ...programMeter.state() };
   };
   return reporting(state, async (report) => {
-    const enter = (stage) => {
-      programStage = stage;
-      report();
-    };
-    program ??= instantiate(name, enter, meters.program, abort.signal).catch((err) => {
+    program ??= instantiate(name).catch((err) => {
       program = null;
       throw err;
     });
@@ -111,7 +151,7 @@ async function fetchModel(name, abort) {
           report();
         },
       },
-      meters.weights,
+      meter,
       abort.signal,
     );
     const read = reading.then((bytes) => {
@@ -152,7 +192,14 @@ export function serve(name, { load, generate }) {
       try {
         const [component, bytes] = await fetchModel(name, abort);
         postMessage({ type: "progress", stage: "load" });
-        const fields = await load(component, bytes);
+        let fields;
+        try {
+          fields = await load(component, bytes);
+        } catch (err) {
+          // A component that trapped cannot be called again.
+          program = null;
+          throw err;
+        }
         weights.release();
         loaded = true;
         postMessage({ type: "ready", stored: await weights.stored(), ...fields });

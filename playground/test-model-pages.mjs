@@ -14,24 +14,37 @@ import { chromium, LAUNCH, MIME, ROOT } from "./test-browser.mjs";
 
 const WEIGHTS = randomBytes(4_000_000);
 const SHA256 = createHash("sha256").update(WEIGHTS).digest("hex");
-const RUNTIME = `
-  export const transpileToModule = async () => URL.createObjectURL(new Blob([\`
-    export const gpt2web = {
-      load() {},
-      positions: () => 64,
-      encode: (text) => [...text].map((c) => c.charCodeAt(0)),
-      decode: (ids) => String.fromCharCode(...ids),
-      nextToken: () => 33,
-    };
-  \`], { type: "text/javascript" }));
+/** As the real runtime does, it imports a module and fetches Wasm of its own, once. */
+const RUNTIME = `import { blobUrl } from "./helper.js";
+  const tool = WebAssembly.compileStreaming(fetch(new URL("./tool.wasm", import.meta.url)));
+  export async function transpileToModule() {
+    await tool;
+    return blobUrl(\`
+      const trapped = self.traps;
+      self.traps = false;
+      export const gpt2web = {
+        load() {
+          if (trapped) throw new Error("out of memory");
+        },
+        positions: () => 64,
+        encode: (text) => [...text].map((c) => c.charCodeAt(0)),
+        decode: (ids) => String.fromCharCode(...ids),
+        nextToken: () => 33,
+      };
+    \`);
+  }
 `;
+const HELPER = `
+  export const blobUrl = (source) => URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+`;
+const EMPTY_WASM = Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
 
 /** How the server answers for the weights: how many bytes it sends before
  * `then` it ends as asked, or drops or goes silent. */
 let weights = { send: Infinity, then: "end" };
 let served = WEIGHTS;
-/** The path whose connections the server drops. */
-let refused = null;
+/** What the server does to connections for a path: `drop`, `hang` or `missing`. */
+let faults = {};
 let ranges = [];
 
 const FIXED = {
@@ -40,19 +53,23 @@ const FIXED = {
     () => JSON.stringify({ url: `http://127.0.0.1:${host.address().port}/`, sha256: SHA256, bytes: WEIGHTS.length }),
   ],
   "/gpt2/gpt2web.wasm": ["application/wasm", () => "stub"],
-  "/playground/runtime/playground.js":["text/javascript", () => RUNTIME],
+  "/playground/runtime/playground.js": ["text/javascript", () => RUNTIME],
+  "/playground/runtime/helper.js": ["text/javascript", () => HELPER],
+  "/playground/runtime/tool.wasm": ["application/wasm", () => EMPTY_WASM],
 };
 
 const server = createServer(async (req, res) => {
   let path = new URL(req.url, "http://x").pathname;
-  if (path === refused) {
+  if (faults[path] === "hang") return;
+  if (faults[path] === "drop") {
     res.destroy();
     return;
   }
   if (path.endsWith("/")) path += "index.html";
   try {
+    if (faults[path] === "missing") throw new Error("missing");
     const [type, body] = FIXED[path] ?? [MIME[extname(path)], await readFile(join(ROOT, path)).then((b) => () => b)];
-    res.writeHead(200, { "content-type": type, "cache-control": "no-store" });
+    res.writeHead(200, { "content-type": type, "cache-control": "max-age=600" });
     res.end(body());
   } catch {
     res.writeHead(404);
@@ -151,7 +168,7 @@ try {
   await page.click("#load");
   await reads("which loads", page, "load-status", /^Ready/);
   check("without a download", ranges.length === 0, `ranges=${ranges}`);
-  await page.click("#delete");
+  await page.dblclick("#delete");
   await reads("a loaded model's copy can be deleted", page, "load-status", /^Deleted/);
   await offers("and the model still works", page, "generate");
   await page.reload();
@@ -172,9 +189,12 @@ try {
   await reads("a second tab sees what is saved", second, "load", /^Resume/);
   await second.click("#load");
   await reads("but leaves the download to the first", second, "load-status", /another tab is downloading/);
-  await second.close();
   weights = { send: Infinity, then: "end" };
   await reads("the first goes on", page, "load-status", /^Ready/, 30_000);
+  ranges = [];
+  await second.click("#load");
+  await reads("the second then loads what the first saved", second, "load-status", /^Ready/);
+  check("without a download of its own", ranges.length === 0, `ranges=${ranges}`);
 
   // Going offline, and coming back.
   weights = { send: 1_000_000, then: "drop" };
@@ -188,14 +208,49 @@ try {
   await reads("it goes on once back online", page, "load-status", /^Ready/, 40_000);
 
   // The component is part of the download, and its failures are not final.
-  refused = "/gpt2/gpt2web.wasm";
+  for (const [path, fault, said] of [
+    ["/gpt2/gpt2web.wasm", "drop", /^Downloading the program .* connection lost/],
+    ["/playground/runtime/playground.js", "drop", /^Downloading the program .* connection lost/],
+    ["/playground/runtime/helper.js", "hang", /^Downloading the program .* no data/],
+    ["/playground/runtime/tool.wasm", "drop", /^Downloading the program .* connection lost/],
+  ]) {
+    faults = { [path]: fault };
+    page = await open();
+    await page.click("#load:enabled");
+    await reads(`${path}: a ${fault} is said`, page, "load-status", said);
+    await offers("with nothing to pause", page, "");
+    faults = {};
+    await reads("it goes on", page, "load-status", /^Ready/, 30_000);
+  }
+
+  faults["/playground/runtime/playground.js"] = "missing";
   page = await open();
   await page.click("#load:enabled");
-  await reads("a drop of the program is said", page, "load-status", /^Downloading the program .* connection lost/);
-  refused = "/playground/runtime/playground.js";
-  await reads("and one of the runtime", page, "load-status", /^Preparing the program · connection lost/);
-  refused = null;
-  await reads("it goes on after both", page, "load-status", /^Ready/, 20_000);
+  await reads("a missing file is named", page, "load-status", /playground\.js: HTTP 404$/);
+
+  // A pause of the weights leaves the program's download be.
+  faults = { "/playground/runtime/tool.wasm": "drop" };
+  weights = { send: 1_000_000, then: "hang" };
+  page = await open();
+  await page.click("#load:enabled");
+  await reads("the weights are on their way", page, "load-status", /^Downloading 1 \/ 4 MB/);
+  await page.click("#load");
+  await reads("they are paused", page, "load", /^Resume/);
+  weights = { send: Infinity, then: "end" };
+  await page.click("#load");
+  await reads("and resumed, with the program still to come", page, "load-status", /^Downloading the program/);
+  faults = {};
+  await reads("which comes too", page, "load-status", /^Ready/, 20_000);
+
+  // A component that trapped is not called again.
+  faults = {};
+  page = await open();
+  await page.waitForSelector("#load:enabled");
+  await page.workers()[0].evaluate(() => (self.traps = true));
+  await page.click("#load:enabled");
+  await reads("a trap is said", page, "load-status", /^out of memory$/);
+  await page.click("#load:enabled");
+  await reads("the next try is on a new component", page, "load-status", /^Ready/);
 
   // A file that is not the model is refused, and not kept.
   served = Buffer.from(WEIGHTS).fill(0, 100, 200);
