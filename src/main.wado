@@ -154,9 +154,9 @@ fn ask_lsp(session: String) -> Result<String, BuildError> with Process {
     let mut child = Command::new("wado").arg("lsp").stdin_piped().stdout_piped().spawn()?;
     let stdin = child.stdin.take().unwrap();
     stdin.write_all(session.bytes().collect());
-    builtin::drop(stdin);
+    builtin::drop(move stdin);
     let output = child.stdout.take().unwrap().read_to_end_bytes();
-    let status = child.wait()?;
+    let status = (move child).wait()?;
     if !status matches { Exited(0) } {
         return Result::Err(`wado lsp: ended with ${status:?}`);
     }

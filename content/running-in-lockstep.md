@@ -119,15 +119,15 @@ export async fn handle(request: Request) -> Result<Response, ErrorCode> with Res
     let [trailers_rx, trailers_tx] = Future::<Result<Option<Trailers>, ErrorCode>>::new();
 
     let headers = Headers::new();
-    let [response, _body] = Response::new(headers, Some(body_rx), trailers_rx);
+    let [response, _body] = Response::new(move headers, Some(move body_rx), move trailers_rx);
     response.set_status_code(200);
 
-    task return Ok(response);
+    task return Ok(move response);
 
     body_tx.write_all("Hello from Wado!\n".bytes().collect());
-    body_tx.drop();
+    (move body_tx).drop();
 
-    trailers_tx.write(Ok(null));
+    (move trailers_tx).write(Ok(null));
 }
 ```
 

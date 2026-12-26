@@ -101,7 +101,7 @@ fn chat() -> &mut Chat {
     let Some(it) = &mut CHAT else {
         panic("the page called the model before `load`");
     };
-    return it;
+    yield it;
 }
 
 /// Loads the weights, the file `model.json` names, onto the device.
@@ -120,7 +120,7 @@ fn loaded(
     let files = { "model_q4.onnx_data": weights } as HashMap<String, ByteList>;
     let model = gemma::Model::new(gemma::Params::load(&mut on, &files).map_err(|e| `${e}`)?);
     let cache = gemma::Cache::empty(&mut on);
-    CHAT = Option::Some(Chat { on, model, cache, seen: 0, answer: [], done: true });
+    CHAT = Option::Some(Chat { on: move on, model, cache, seen: 0, answer: [], done: true });
     return Ok(());
 }
 
@@ -141,7 +141,7 @@ fn asked(
     if ids.len() > longest {
         return Err(`the question is ${ids.len()} tokens, and must be at most ${longest}`);
     }
-    let it = chat();
+    let it = &mut chat();
     it.answer = [];
     it.done = false;
     let passed = gemma::compute(
@@ -160,7 +160,7 @@ fn asked(
 
 /// The answer with up to `STEP` more tokens. It must not be done.
 export async fn more() -> Answer with (Responder, Webgpu, Gpu, GpuAdapter, GpuDevice, GpuQueue, GpuCommandEncoder, GpuCommandBuffer, GpuBuffer, GpuBindGroupLayout, GpuBindGroup, GpuShaderModule, GpuComputePipeline, GpuComputePassEncoder, GpuSupportedFeatures, GpuSupportedLimits, RecordOptionGpuSize64) {
-    let it = chat();
+    let it = &mut chat();
     assert !it.done, "the answer goes on";
     let last = it.answer[it.answer.len() - 1] as i64;
     let decoded = gemma::decode(
