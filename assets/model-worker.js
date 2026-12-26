@@ -86,19 +86,17 @@ self.fetch = async (url) =>
 /** Imports `url` once it and what it imports are in the browser's cache, since
  * `import()` waits for a silent connection without end. */
 async function importModule(url) {
-  const seen = new Set();
-  const warm = async (file) => {
+  const warm = async (file, seen) => {
     if (seen.has(file)) return;
     seen.add(file);
     const source = new TextDecoder().decode(await fetchProgramFile(file));
     const imported = source.matchAll(/^(?:import\b.*|\}) from ["']([^"']+)["']/gm);
-    await Promise.all(Array.from(imported, ([, path]) => warm(new URL(path, file).href)));
+    await Promise.all(Array.from(imported, ([, path]) => warm(new URL(path, file).href, seen)));
   };
   return downloading(
     keepTrying(
       async () => {
-        seen.clear();
-        await warm(url);
+        await warm(url, new Set());
         try {
           return await import(url);
         } catch (err) {
@@ -143,22 +141,16 @@ async function fetchModel(name, abort) {
       program = null;
       throw err;
     });
-    const reading = weights.read(
-      {
-        arriving: (bytes) => (done = bytes),
-        checking: () => {
-          weightsStage = "verify";
-          report();
-        },
-      },
-      meter,
-      abort.signal,
-    );
-    const read = reading.then((bytes) => {
-      weightsStage = null;
+    const enter = (stage) => {
+      weightsStage = stage;
       report();
-      return bytes;
-    });
+    };
+    const read = weights
+      .read({ arriving: (bytes) => (done = bytes), checking: () => enter("verify") }, meter, abort.signal)
+      .then((bytes) => {
+        enter(null);
+        return bytes;
+      });
     try {
       return await Promise.all([program, read]);
     } catch (err) {

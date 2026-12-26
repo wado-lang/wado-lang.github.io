@@ -286,8 +286,8 @@ and stalls, with a stub for the component.
 This repository holds the page (`gpt2/index.html`, `gpt2/app.js`,
 `gpt2/worker.js`, and what it shares with the Gemma page in
 `assets/model-page.js`, `assets/model-page.css`, `assets/model-worker.js` and
-`assets/model-download.js`) and the component's package (`gpt2/wado.toml`, `gpt2/gpt2web.wado`), a thin
-export layer over upstream's `model.wado`. The
+`assets/model-download.js`) and the component's package (`gpt2/wado.toml`,
+`gpt2/gpt2web.wado`), a thin export layer over upstream's `model.wado`. The
 model and its tokenizer live upstream. The component imports them, and Loam,
 from `.tmp/wado-release`, the checkout of the tag the pinned CLI was released
 from, since a generated model builds only with the compiler it was written for.
