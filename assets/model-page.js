@@ -30,14 +30,14 @@ function duration(seconds) {
 
 /** What is wrong with the connection, or null. */
 function trouble({ retry, quiet }) {
-  if (retry) return `${navigator.onLine ? "connection lost" : "you are offline"}, trying again in ${retry} s`;
+  if (retry) return `${navigator.onLine ? "reconnecting" : "offline, retry"} in ${retry} s`;
   if (quiet >= QUIET) return `no data for ${quiet} s`;
   return null;
 }
 
 function speed({ done, total, rate }) {
   if (!rate) return "connecting";
-  return `${(rate / 1e6).toFixed(1)} MB/s · about ${duration((total - done) / rate)} left`;
+  return `${(rate / 1e6).toFixed(1)} MB/s · ${duration((total - done) / rate)} left`;
 }
 
 const withTrouble = (text, msg) => [text, trouble(msg)].filter(Boolean).join(" · ");
@@ -73,7 +73,7 @@ export function modelPage({ worker, loading, ready, valid, request, show, missin
     verify: ["loading", () => "Checking the download's SHA-256"],
     program: [
       "loading",
-      (msg) => withTrouble(`Downloading the program · ${(msg.received / 1e6).toFixed(1)} MB`, msg),
+      (msg) => withTrouble(`Fetching the program · ${(msg.received / 1e6).toFixed(1)} MB`, msg),
     ],
     transpile: ["loading", () => "Preparing the program"],
     load: ["loading", () => loading],
