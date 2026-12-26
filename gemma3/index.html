@@ -44,8 +44,9 @@
   <p>
     The 4-bit weights are in <code>onnx/model_q4.onnx_data</code> of
     <a href="https://huggingface.co/onnx-community/gemma-3-270m-it-ONNX">onnx-community/gemma-3-270m-it-ONNX</a>,
-    fetched from Hugging Face when you ask for them. The page needs Chrome or
-    Chromium 137+ with WebGPU.
+    fetched from Hugging Face when you ask for them, and saved in your browser so
+    that the next visit needs no download. The page needs Chrome or Chromium 137+
+    with WebGPU.
   </p>
   <p>
     It is a small model: expect fluent answers, and wrong facts among them. Each
@@ -58,7 +59,8 @@
 
   <section>
     <div class="row">
-      <button id="load" type="button">Download the model</button>
+      <button id="load" type="button" disabled>Download the model</button>
+      <button id="delete" type="button" class="secondary" hidden>Delete the saved copy</button>
     </div>
     <progress id="progress" max="1" value="0" hidden></progress>
     <div class="status" id="load-status"></div>

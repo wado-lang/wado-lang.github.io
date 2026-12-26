@@ -1,24 +1,18 @@
 // Worker holding the model: loads its weights onto the GPU, and streams an
 // answer a few tokens at a time, so the page stays responsive through all of it.
-//
-// Inbound: `{type:"load"}`, `{type:"generate", question}`, `{type:"stop"}`.
-// Outbound: `{type:"progress", stage, done?, total?}`, `{type:"ready"}`,
-// `{type:"text", text, tokens, first, ms}`, `{type:"done"}`, `{type:"error",
-// op, text}`, where `op` is the inbound type that failed. `first` is how long
-// the first token took, and `ms` how long the ones after it took together.
+// `/assets/model-worker.js` lists the messages. Here `generate` carries
+// `question`, and `text` is `{text, tokens, first, ms}`: `first` is how long the
+// first token took, and `ms` how long the ones after it took together.
 
-import { download, instantiate, serve, stopped } from "/assets/model-worker.js";
+import { serve, stopped } from "/assets/model-worker.js";
 
 let api = null;
 
-serve({
-  async load() {
-    // The component transpiles while the model downloads.
-    const [component, weights] = await Promise.all([instantiate("gemma3web"), download()]);
-    postMessage({ type: "progress", stage: "load" });
+serve("gemma3web", {
+  async load(component, weights) {
     await component.load(weights);
     api = component;
-    postMessage({ type: "ready" });
+    return {};
   },
 
   async generate({ question }) {
@@ -38,6 +32,5 @@ serve({
       answer = await api.more();
       report();
     }
-    postMessage({ type: "done" });
   },
 });

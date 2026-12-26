@@ -114,8 +114,8 @@ node build.mjs
 """
 
 [tasks.playground-test]
-description = "Unit test of the Monaco adapter, then the E2E smoke test for the built playground page (needs Chromium/Chrome 137+; CHROME_PATH overrides autodetection)"
-run = ["node playground/test-lsp-monaco.mjs", "node playground/test-e2e.mjs"]
+description = "Unit test of the Monaco adapter, then in Chromium/Chrome 137+ (CHROME_PATH overrides autodetection) the model pages' download and the E2E smoke test for the built playground page"
+run = ["node playground/test-lsp-monaco.mjs", "node playground/test-model-pages.mjs", "node playground/test-e2e.mjs"]
 
 [tasks.fetch-wado-release]
 description = "Check out Loam and the packages it depends on from the wado release matching the installed CLI into .tmp/wado-release"

@@ -9,8 +9,8 @@ modelPage({
   worker: new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
   loading: "Loading the weights into the Wasm component…",
   ready: ({ positions }) => `The model reads up to ${positions} tokens.`,
+  valid: () => promptBox.value !== "" && stepsBox.validity.valid,
   request() {
-    if (!stepsBox.reportValidity()) return null;
     prompt = promptBox.value;
     output.textContent = prompt;
     return { prompt, steps: Number(stepsBox.value) };

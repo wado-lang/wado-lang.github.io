@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "playground/**"
+      - "gpt2/**"
       - "index.html"
       - "landing/**"
       - "assets/**"
@@ -17,6 +18,7 @@ on:
     branches: ["claude/**"]
     paths:
       - "playground/**"
+      - "gpt2/**"
       - "index.html"
       - "landing/**"
       - "assets/**"

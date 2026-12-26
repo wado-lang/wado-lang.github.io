@@ -275,10 +275,18 @@ size off the file in Wado's cache, into `gpt2/model.json`, which the page
 loads. The workflows cache that download. The weights are never hosted here:
 655 MB is more than Pages and LFS serve comfortably.
 
+The download is made for a bad connection. It goes on by itself from the byte
+it stopped at, and the page says when no data comes. What arrives is written to
+the origin private file system (OPFS), under the file's SHA-256, so a reload
+resumes and a later visit downloads nothing. The reader can pause it, and delete
+the saved copy. A button can be pressed only while pressing it does something.
+`playground/test-model-pages.mjs` drives the page against a server that drops
+and stalls, with a stub for the component.
+
 This repository holds the page (`gpt2/index.html`, `gpt2/app.js`,
 `gpt2/worker.js`, and what it shares with the Gemma page in
-`assets/model-page.js`, `assets/model-page.css` and `assets/model-worker.js`)
-and the component's package (`gpt2/wado.toml`, `gpt2/gpt2web.wado`), a thin
+`assets/model-page.js`, `assets/model-page.css`, `assets/model-worker.js` and
+`assets/model-download.js`) and the component's package (`gpt2/wado.toml`, `gpt2/gpt2web.wado`), a thin
 export layer over upstream's `model.wado`. The
 model and its tokenizer live upstream. The component imports them, and Loam,
 from `.tmp/wado-release`, the checkout of the tag the pinned CLI was released
@@ -323,8 +331,9 @@ that a wado release sends.
 On pull requests, `ci.yml` tests and builds Sheaf and builds the GPT-2 and
 Gemma components, so a component that no longer compiles fails there rather
 than in the deploy. `playground-ci.yml` builds the playground and runs
-`playground/test-lsp-monaco.mjs`, then `playground/test-e2e.mjs` in Chrome, on
-pull requests and `claude/**` pushes that touch it.
+`playground/test-lsp-monaco.mjs`, then `playground/test-model-pages.mjs` and
+`playground/test-e2e.mjs` in Chrome, on pull requests and `claude/**` pushes
+that touch what they drive.
 
 ## Writing posts
 
