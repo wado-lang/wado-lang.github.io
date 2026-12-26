@@ -37,8 +37,9 @@
   <p>
     The weights are in <code>onnx/decoder_model_merged.onnx</code> of
     <a href="https://huggingface.co/openai-community/gpt2">openai-community/gpt2</a>
-    (MIT License), fetched from Hugging Face when you ask for them. The page
-    needs Chrome or Chromium 137+ and a few GB of free memory.
+    (MIT License), fetched from Hugging Face when you ask for them, and saved in
+    your browser so that the next visit needs no download. The page needs Chrome
+    or Chromium 137+ and a few GB of free memory.
   </p>
   <div class="banner" id="banner" hidden>
     This page needs a JSPI-capable browser — Chrome or Chromium 137+.
@@ -46,7 +47,8 @@
 
   <section>
     <div class="row">
-      <button id="load" type="button">Download the model</button>
+      <button id="load" type="button" disabled>Download the model</button>
+      <button id="delete" type="button" class="secondary" hidden>Delete the saved copy</button>
     </div>
     <progress id="progress" max="1" value="0" hidden></progress>
     <div class="status" id="load-status"></div>

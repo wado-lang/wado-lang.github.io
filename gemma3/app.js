@@ -9,14 +9,10 @@ modelPage({
   worker: new Worker(new URL("./worker.js", import.meta.url), { type: "module" }),
   loading: "Loading the weights onto the GPU…",
   ready: () => "Ask away.",
+  valid: () => questionBox.value.trim() !== "",
   request() {
-    const question = questionBox.value.trim();
-    if (!question) {
-      questionBox.focus();
-      return null;
-    }
     output.textContent = "";
-    return { question };
+    return { question: questionBox.value.trim() };
   },
   show({ text, tokens, first, ms }) {
     output.textContent = text;

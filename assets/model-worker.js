@@ -1,77 +1,242 @@
 // What the workers of the model pages (/gpt2/, /gemma3/) share: the component,
-// the download of its weights, and how a request that failed is reported.
+// its weights, and the requests every page makes.
+//
+// Inbound: `{type:"inspect"}`, `{type:"load"}`, `{type:"pause"}`,
+// `{type:"delete"}`, `{type:"generate", ...}`, `{type:"stop"}`.
+// Outbound:
+// - `{type:"idle", done, total, stored, error?}`: `load` may be asked for. Of
+//   `total` bytes, `done` need no download and `stored` are saved.
+// - `{type:"progress", stage, ...}`, where `stage` is `inspect`, `download`,
+//   `verify`, `program`, `transpile` or `load`. The ones that wait for the network
+//   carry a `Meter`'s state, `download` also `done` and `total`, and `program`
+//   also `received`.
+// - `{type:"ready", stored, ...}` with what the page's `load` returns.
+// - `{type:"stored", stored, error?}`: `delete` was asked for a loaded model.
+// - `{type:"text", ...}` and `{type:"done", error?}` from `generate`.
+// - `{type:"failed", error}`: nothing more can be asked for.
 
-import { transpileToModule } from "/playground/runtime/playground.js";
+import { Dropped, fetchWhole, keepTrying, Meter, Weights } from "./model-download.js";
 
-async function fetchOk(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  return res;
+/** Why a load stopped when the reader asked it to. */
+const PAUSED = new Error("paused");
+
+/** The signal of what nothing stops. */
+const UNSTOPPED = new AbortController().signal;
+
+const REPORT_EVERY = 250;
+const beside = (file) => new URL(`./${file}`, self.location);
+
+let weights = null;
+let program = null;
+let loading = null;
+let loaded = false;
+let stopRequested = false;
+
+const textOf = (err) => String(err?.payload ?? err?.message ?? err);
+
+async function reporting(state, work) {
+  const report = () => postMessage({ type: "progress", ...state() });
+  report();
+  const timer = setInterval(report, REPORT_EVERY);
+  try {
+    return await work(report);
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+async function inspect(name) {
+  const meter = new Meter();
+  await reporting(
+    () => ({ stage: "inspect", ...meter.state() }),
+    async () => {
+      const json = await fetchWhole(beside("model.json"), meter, UNSTOPPED);
+      weights = await Weights.open(name, JSON.parse(new TextDecoder().decode(json)));
+    },
+  );
+}
+
+async function postIdle(fields = {}) {
+  const [done, stored] = [await weights.arrived(), await weights.stored()];
+  postMessage({ type: "idle", done, total: weights.total, stored, ...fields });
+}
+
+/** The download of the component and of the runtime that transpiles it. A pause
+ * leaves it running: it is small, and the runtime keeps a failed part of itself
+ * for good. */
+const programMeter = new Meter();
+let programDownloads = 0;
+
+async function downloading(work) {
+  programDownloads++;
+  try {
+    return await work;
+  } finally {
+    programDownloads--;
+  }
+}
+
+const fetchProgramFile = (url) => downloading(fetchWhole(url, programMeter, UNSTOPPED));
+
+// The runtime fetches its own Wasm, once, and neither notices a silent
+// connection nor tries again.
+self.fetch = async (url) =>
+  new Response(await fetchProgramFile(url), { headers: { "content-type": "application/wasm" } });
+
+/** Imports `url` once it and what it imports are in the browser's cache, since
+ * `import()` waits for a silent connection without end. */
+async function importModule(url) {
+  const warm = async (file, seen) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const source = new TextDecoder().decode(await fetchProgramFile(file));
+    const imported = source.matchAll(/^(?:import\b.*|\}) from ["']([^"']+)["']/gm);
+    await Promise.all(Array.from(imported, ([, path]) => warm(new URL(path, file).href, seen)));
+  };
+  return downloading(
+    keepTrying(
+      async () => {
+        await warm(url, new Set());
+        try {
+          return await import(url);
+        } catch (err) {
+          if (err instanceof TypeError && /fetch|network/i.test(err.message)) throw new Dropped(err.message);
+          throw err;
+        }
+      },
+      programMeter,
+      UNSTOPPED,
+    ),
+  );
 }
 
 /** The interface of the library `<name>.wasm`, beside the worker. A library
  * exports one, named after its package. */
-export async function instantiate(name) {
-  const wasm = new Uint8Array(await (await fetchOk(new URL(`./${name}.wasm`, self.location))).arrayBuffer());
+async function instantiate(name) {
+  const [wasm, { transpileToModule }] = await Promise.all([
+    fetchProgramFile(beside(`${name}.wasm`)),
+    importModule(new URL("/playground/runtime/playground.js", self.location).href),
+  ]);
   const moduleUrl = await transpileToModule(wasm, name);
   try {
-    return (await import(moduleUrl))[name];
+    return (await importModule(moduleUrl))[name];
   } finally {
     URL.revokeObjectURL(moduleUrl);
   }
 }
 
-/** The bytes of the file `model.json`, beside the worker, names as
- * `{ url, sha256, bytes }`, reported as `progress` messages. */
-export async function download() {
-  const model = await (await fetchOk(new URL("./model.json", self.location))).json();
-  const res = await fetchOk(model.url);
-  const buf = new Uint8Array(model.bytes);
-  const reader = res.body.getReader();
-  let done = 0;
-  let reported = 0;
-  for (;;) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    if (done + chunk.value.length > buf.length) throw new Error("the model is larger than expected");
-    buf.set(chunk.value, done);
-    done += chunk.value.length;
-    const now = performance.now();
-    if (now - reported > 100) {
-      reported = now;
-      postMessage({ type: "progress", stage: "download", done, total: buf.length });
+/** The component and its weights, downloaded side by side. */
+async function fetchModel(name, abort) {
+  const meter = new Meter();
+  let weightsStage = "download";
+  let done = await weights.arrived();
+  const state = () => {
+    if (weightsStage === "download") return { stage: "download", done, total: weights.total, ...meter.state() };
+    if (weightsStage) return { stage: weightsStage };
+    if (!programDownloads) return { stage: "transpile" };
+    return { stage: "program", received: programMeter.received, ...programMeter.state() };
+  };
+  return reporting(state, async (report) => {
+    program ??= instantiate(name).catch((err) => {
+      program = null;
+      throw err;
+    });
+    const enter = (stage) => {
+      weightsStage = stage;
+      report();
+    };
+    const read = weights
+      .read({ arriving: (bytes) => (done = bytes), checking: () => enter("verify") }, meter, abort.signal)
+      .then((bytes) => {
+        enter(null);
+        return bytes;
+      });
+    try {
+      return await Promise.all([program, read]);
+    } catch (err) {
+      // The download lets go of its file before another may start.
+      abort.abort(err);
+      await Promise.allSettled([read]);
+      throw err;
     }
-  }
-  if (done !== buf.length) throw new Error(`the download stopped at ${done} of ${buf.length} bytes`);
-  postMessage({ type: "progress", stage: "verify" });
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
-  const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
-  if (hex !== model.sha256) throw new Error(`the model's SHA-256 is ${hex}, not ${model.sha256}`);
-  return buf;
+  });
 }
 
-let stopRequested = false;
-
-/** Whether a `stop` came since the last request. A zero-delay timeout hands the
- * event loop a turn, so one queued during a token lands before the next. */
+/** Whether a `stop` came since the last `generate`. A zero-delay timeout hands
+ * the event loop a turn, so one queued during a token lands before the next. */
 export async function stopped() {
   await new Promise((resolve) => setTimeout(resolve, 0));
   return stopRequested;
 }
 
-/** Answers `{type:"load"}` and `{type:"generate", ...}` with `handlers`, and
- * reports what either throws as `{type:"error", op, text}`. */
-export function serve(handlers) {
-  self.onmessage = async ({ data: msg }) => {
-    if (msg.type === "stop") {
+/** Answers the page for the component `name`. `load(component, weights)`
+ * returns what `ready` tells the page, and `generate(request)` posts `text`. */
+export function serve(name, { load, generate }) {
+  const requests = {
+    async inspect() {
+      await inspect(name);
+      await postIdle();
+    },
+
+    async load() {
+      const abort = new AbortController();
+      loading = abort;
+      try {
+        const [component, bytes] = await fetchModel(name, abort);
+        postMessage({ type: "progress", stage: "load" });
+        let fields;
+        try {
+          fields = await load(component, bytes);
+        } catch (err) {
+          // A component that trapped cannot be called again.
+          program = null;
+          throw err;
+        }
+        weights.release();
+        loaded = true;
+        postMessage({ type: "ready", stored: await weights.stored(), ...fields });
+      } catch (err) {
+        await postIdle(err === PAUSED ? {} : { error: textOf(err) });
+      } finally {
+        loading = null;
+      }
+    },
+
+    pause() {
+      loading?.abort(PAUSED);
+    },
+
+    async delete() {
+      let failure = {};
+      try {
+        await weights.remove();
+      } catch (err) {
+        if (err.name !== "NoModificationAllowedError") throw err;
+        failure = { error: "another tab is using the saved copy: close it, and try again" };
+      }
+      if (loaded) postMessage({ type: "stored", stored: await weights.stored(), ...failure });
+      else await postIdle(failure);
+    },
+
+    async generate(request) {
+      stopRequested = false;
+      try {
+        await generate(request);
+        postMessage({ type: "done" });
+      } catch (err) {
+        postMessage({ type: "done", error: textOf(err) });
+      }
+    },
+
+    stop() {
       stopRequested = true;
-      return;
-    }
-    stopRequested = false;
+    },
+  };
+  self.onmessage = async ({ data }) => {
     try {
-      await handlers[msg.type](msg);
+      await requests[data.type](data);
     } catch (err) {
-      postMessage({ type: "error", op: msg.type, text: String(err?.payload ?? err?.message ?? err) });
+      postMessage({ type: "failed", error: textOf(err) });
     }
   };
 }
