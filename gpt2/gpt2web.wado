@@ -4,22 +4,22 @@
 //! checks out.
 
 use { HashMap } from "core:collections";
-use { Cpu } from "wado-lang:loam";
+use { CpuBackend } from "wado-lang:loam";
 use { Model, Tokenizer } from "../.tmp/wado-release/package-loam/example/gpt2-124m/model.wado";
 
-global mut MODEL: Option<Model<Cpu>> = null;
+global mut MODEL: Option<Model<CpuBackend>> = null;
 
-fn model() -> &mut Model<Cpu> {
+fn model() -> &mut Model<CpuBackend> {
     let Some(loaded) = &mut MODEL else {
         panic("the page called the model before `load`");
     };
-    return loaded;
+    yield loaded;
 }
 
 /// Loads the weights from the `decoder_model_merged.onnx` the build read.
 export fn load(onnx: ByteList) -> Result<(), String> {
     let files = { "decoder_model_merged.onnx": onnx } as HashMap<String, ByteList>;
-    MODEL = Option::Some(Model::load(Cpu {}, &files).map_err(|e| `${e}`)?);
+    MODEL = Option::Some(Model::load(CpuBackend {}, &files).map_err(|e| `${e}`)?);
     return Ok(());
 }
 
