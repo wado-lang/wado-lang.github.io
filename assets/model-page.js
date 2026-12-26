@@ -17,9 +17,14 @@ const QUIET = 3;
 
 const mb = (bytes) => (bytes / 1e6).toFixed(0);
 
-function setStatus(el, text, isError = false) {
+/** Shows `text`, whole but for `progress`, which stays on one line. */
+const setStatus = (el, text) => showAs(el, "status", text);
+const setError = (el, text) => showAs(el, "status err", text);
+const setProgress = (el, text) => showAs(el, "status progress", text);
+
+function showAs(el, className, text) {
   el.textContent = text;
-  el.classList.toggle("err", isError);
+  el.className = className;
 }
 
 function duration(seconds) {
@@ -112,7 +117,8 @@ export function modelPage({ worker, loading, ready, valid, request, show, missin
       ({ done, total, stored } = msg);
       phase = "idle";
       deleting = false;
-      setStatus(loadStatus, msg.error ?? idleStatus(), Boolean(msg.error));
+      if (msg.error) setError(loadStatus, msg.error);
+      else setStatus(loadStatus, idleStatus());
     },
     progress(msg) {
       const [stagePhase, status] = stages[msg.stage];
@@ -120,7 +126,7 @@ export function modelPage({ worker, loading, ready, valid, request, show, missin
       if (phase !== "pausing" || stagePhase === "loading") phase = stagePhase;
       if (msg.stage === "download") progress.value = msg.done / msg.total;
       else progress.removeAttribute("value");
-      setStatus(loadStatus, status(msg));
+      setProgress(loadStatus, status(msg));
     },
     ready(msg) {
       phase = "ready";
@@ -132,19 +138,21 @@ export function modelPage({ worker, loading, ready, valid, request, show, missin
     stored(msg) {
       stored = msg.stored;
       deleting = false;
-      setStatus(loadStatus, msg.error ?? "Deleted. The model works until you leave the page.", Boolean(msg.error));
+      if (msg.error) setError(loadStatus, msg.error);
+      else setStatus(loadStatus, "Deleted. The model works until you leave the page.");
     },
     text(msg) {
-      setStatus(genStatus, show(msg));
+      setProgress(genStatus, show(msg));
     },
     done(msg) {
       busy = false;
-      if (msg.error) setStatus(genStatus, msg.error, true);
+      if (msg.error) setError(genStatus, msg.error);
+      else setStatus(genStatus, genStatus.textContent);
     },
     failed(msg) {
       phase = "off";
       busy = false;
-      setStatus(loadStatus, `${msg.error}. Reload the page to try again.`, true);
+      setError(loadStatus, `${msg.error}. Reload the page to try again.`);
     },
   };
 
@@ -177,14 +185,14 @@ export function modelPage({ worker, loading, ready, valid, request, show, missin
   generateButton.addEventListener("click", () => {
     busy = true;
     stopping = false;
-    setStatus(genStatus, "Picking the first token…");
+    setProgress(genStatus, "Picking the first token…");
     worker.postMessage({ type: "generate", ...request() });
     render();
   });
 
   stopButton.addEventListener("click", () => {
     stopping = true;
-    setStatus(genStatus, "Stopping…");
+    setProgress(genStatus, "Stopping…");
     worker.postMessage({ type: "stop" });
     render();
   });

@@ -272,40 +272,43 @@ try {
   await reads("a model that cannot be saved still loads, and says so", page, "load-status", /^Ready.*did not save it/);
   await offers("and offers no copy to delete", page, "generate");
 
-  // On a phone a progress line stays one line, so nothing below it moves.
-  page = await (await browser.newContext({ viewport: { width: 360, height: 800 } })).newPage();
+  // Progress stays on one line however wide the font, so nothing below it moves.
+  // What is to be read wraps.
+  page = await (await browser.newContext({ viewport: { width: 200, height: 800 } })).newPage();
   await page.goto(url);
   await page.waitForSelector("#load:enabled");
-  const trouble = [
-    { rate: 18_000_000, quiet: 0, retry: 0 },
-    { rate: 400_000, quiet: 0, retry: 0 },
-    { rate: 0, quiet: 15, retry: 0 },
-    { rate: 0, quiet: 0, retry: 30 },
-  ];
-  const messages = trouble.flatMap((state) => [
-    { type: "progress", stage: "download", done: 200e6, total: 655e6, ...state },
-    { type: "progress", stage: "program", received: 9.1e6, ...state },
-    { type: "progress", stage: "inspect", ...state },
-  ]);
-  for (const online of [true, false]) {
-    await page.context().setOffline(!online);
-    const wrapped = await page.evaluate(async (messages) => {
-      const { modelPage } = await import("/assets/model-page.js");
-      const worker = { postMessage() {} };
-      const never = new Promise(() => {});
-      modelPage({ worker, loading: "", ready: () => "", valid: () => true, request() {}, show: () => "", missing: never });
-      const status = document.getElementById("load-status");
+  const lines = await page.evaluate(async () => {
+    const { modelPage } = await import("/assets/model-page.js");
+    const worker = { postMessage() {} };
+    const text = "a status far wider than the narrow page it is shown on";
+    modelPage({
+      worker,
+      loading: text,
+      ready: () => text,
+      valid: () => true,
+      request() {},
+      show: () => text,
+      missing: new Promise(() => {}),
+    });
+    const after = (id, data) => {
+      worker.onmessage({ data });
       const range = document.createRange();
-      return messages
-        .map((data) => {
-          worker.onmessage({ data });
-          range.selectNodeContents(status);
-          return { text: status.textContent, lines: new Set([...range.getClientRects()].map((r) => r.top)).size };
-        })
-        .filter(({ lines }) => lines !== 1);
-    }, messages);
-    check(`progress is one line on a phone, ${online ? "online" : "offline"}`, !wrapped.length, JSON.stringify(wrapped));
-  }
+      range.selectNodeContents(document.getElementById(id));
+      return new Set([...range.getClientRects()].map((r) => r.top)).size;
+    };
+    return {
+      loading: after("load-status", { type: "progress", stage: "load" }),
+      ready: after("load-status", { type: "ready", stored: 1 }),
+      generating: after("gen-status", { type: "text" }),
+      done: after("gen-status", { type: "done" }),
+      error: after("load-status", { type: "failed", error: text }),
+    };
+  });
+  check(
+    "progress is one line, and the rest is shown whole",
+    lines.loading === 1 && lines.generating === 1 && lines.ready > 1 && lines.done > 1 && lines.error > 1,
+    JSON.stringify(lines),
+  );
 
   // A worker that did not arrive.
   page = await (await browser.newContext()).newPage();
