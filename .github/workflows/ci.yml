@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up mise and install tools
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.7.0
 
       - name: Test Sheaf
         run: |
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up mise and install tools
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.7.0
 
       # The build reads the 655 MB ONNX file the model imports. Blobs are named
       # by their SHA-256, so an older cache serves whatever it still holds.
@@ -64,7 +64,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up mise and install tools
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.7.0
 
       - name: Build the Gemma page's component
         run: |
